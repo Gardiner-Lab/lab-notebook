@@ -453,6 +453,14 @@ def delete_task(person: Person, task_id: str) -> dict:
 
 # --- the schedule ------------------------------------------------------------------------------
 
+def _lag_label(lag: int) -> str:
+    """How a wait reads: a lag of -1 day starts the task the same day the one before it ends, 0 the day
+    after (the ordinary case, left unsaid), and more than that later still."""
+    if lag == -1:
+        return ' (same day)'
+    return f' +{lag} d' if lag else ''
+
+
 def schedule(conn, project_id: str, changed: Optional[str] = None) -> List[dict]:
     """
     Work out every task's dates: a task that waits starts the day after the last of what it waits for
@@ -658,7 +666,7 @@ def gantt_pdf(person: Person, project_id: str, svg: str) -> bytes:
 
         def walk(parent, depth):
             for t in kids.get(parent, []):
-                waits = ', '.join(esc(titles.get(a['id'], '?')) + (f" +{a['lag']} d" if a['lag'] else '')
+                waits = ', '.join(esc(titles.get(a['id'], '?')) + _lag_label(a['lag'])
                                   for a in t['after'])
                 people = ', '.join(esc(people_mod.shown(u, names)) for u in t['people'])
                 days = (date.fromisoformat(t['end']) - date.fromisoformat(t['start'])).days + 1

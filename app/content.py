@@ -329,8 +329,16 @@ class _Cleaner:
         for col in (block.get('columns') or [])[:MAX_COLUMNS]:
             col = col if isinstance(col, dict) else {}
             kind = col.get('kind') if col.get('kind') in COLUMN_KINDS else 'text'
-            columns.append({'name': _text(col.get('name'), 120), 'kind': kind,
-                            'unit': _text(col.get('unit'), 30), 'formula': _text(col.get('formula'), 500)})
+            # A column's name takes the same formatting a cell does (bold, underlined, a marker), so a
+            # heading can read UV-A with the A underlined.
+            entry = {'name': clean_inline(col.get('name'), 480), 'kind': kind,
+                     'unit': _text(col.get('unit'), 30), 'formula': _text(col.get('formula'), 500)}
+            # How wide the column has been set to, in pixels; left out when it is worked out from the
+            # contents, which is how a column starts.
+            width = _number(col.get('width'), 0)
+            if 40 <= width <= 2000:
+                entry['width'] = int(width)
+            columns.append(entry)
         rows = []
         for row in (block.get('rows') or [])[:MAX_ROWS]:
             row = row if isinstance(row, dict) else {}
@@ -418,7 +426,7 @@ def plain_text(blocks: List[dict]) -> str:
             elif kind == 'tasks':
                 words.extend(html.unescape(_TAG.sub(' ', i.get('html') or '')) for i in block.get('items') or [])
             elif kind == 'table':
-                words.extend(str(c.get('name') or '') for c in block.get('columns') or [])
+                words.extend(cell_text(str(c.get('name') or '')) for c in block.get('columns') or [])
                 for row in block.get('rows') or []:
                     words.extend(cell_text(c) for c in row.get('cells') or []
                                  if isinstance(c, str) and not strip_tags(c).lstrip().startswith('='))

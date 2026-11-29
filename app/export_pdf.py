@@ -264,7 +264,8 @@ class _Builder:
         rows = block.get('rows') or []
         computed = sheet.compute(block)
         head = ''.join(
-            f'<th><span class="letter">{sheet.col_name(c)}</span>{esc(col.get("name") or "")}'
+            # The name keeps its formatting, as a cell's text does.
+            f'<th><span class="letter">{sheet.col_name(c)}</span>{content.cell_markup(col.get("name"))}'
             + (f' <span class="unit">({esc(col["unit"])})</span>' if col.get('unit') else '')
             + (f'<span class="formula">{esc(col["formula"])}</span>' if col.get('kind') == 'formula' and col.get('formula') else '')
             + ('<span class="formula">filled in on the day</span>' if col.get('kind') == 'fill' else '')

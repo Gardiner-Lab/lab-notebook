@@ -912,3 +912,40 @@ def test_a_supplied_protocol_is_brought_up_to_date_unless_the_lab_changed_it(as_
 
 def content_of(note):
     return json.dumps(note['content'])
+
+
+def test_a_column_name_keeps_its_formatting_and_the_column_its_width(as_user):
+    """A heading can read UV-A with the A underlined, and a column dragged wider stays that wide."""
+    ana = as_user('ana')
+    note = _page(ana, _me(ana)['notebook'], 'Readings', [
+        {'type': 'table',
+         'columns': [{'name': 'UV-<u>A</u>', 'kind': 'number', 'width': 180},
+                     {'name': 'Note <mark class="hl-blue">check</mark>', 'kind': 'text'}],
+         'rows': [{'cells': ['3', 'ok']}]}])
+    table = ana.get(f"/api/notes/{note['id']}").get_json()['note']['content'][0]
+
+    # The formatting the notebook keeps for a cell is kept for a heading too.
+    assert table['columns'][0]['name'] == 'UV-<u>A</u>'
+    assert table['columns'][1]['name'] == 'Note <mark class="hl-blue">check</mark>'
+    # A width that was set is kept; one that was never set is left out, so the column works itself out.
+    assert table['columns'][0]['width'] == 180
+    assert 'width' not in table['columns'][1]
+
+
+def test_a_column_name_is_searched_by_its_words_not_its_markup(as_user):
+    ana = as_user('ana')
+    _page(ana, _me(ana)['notebook'], 'Absorbance', [
+        {'type': 'table', 'columns': [{'name': 'UV-<u>A</u>', 'kind': 'number'}], 'rows': [{'cells': ['3']}]}])
+    found = ana.get('/api/search?q=UV-A').get_json()['notes']
+    assert any(n['title'] == 'Absorbance' for n in found)
+    # The tags themselves are not words to search for.
+    assert not any(n['title'] == 'Absorbance' for n in ana.get('/api/search?q=hl-blue').get_json()['notes'])
+
+
+def test_a_silly_column_width_is_not_kept(as_user):
+    ana = as_user('ana')
+    note = _page(ana, _me(ana)['notebook'], 'Wide', [
+        {'type': 'table', 'columns': [{'name': 'A', 'width': 99999}, {'name': 'B', 'width': 2}],
+         'rows': [{'cells': ['1', '2']}]}])
+    columns = ana.get(f"/api/notes/{note['id']}").get_json()['note']['content'][0]['columns']
+    assert 'width' not in columns[0] and 'width' not in columns[1]

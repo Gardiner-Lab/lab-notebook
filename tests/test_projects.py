@@ -248,3 +248,24 @@ def test_a_task_tagged_with_at_shows_where_it_was_tagged(as_user):
     _ok(ben.put(f"/api/notes/{todo['id']}", json={'content': todo['content']}))
     said = _ok(ben.get(f"/api/notes/{task['note_id']}"))['note']['task']['discussed']
     assert any(d['id'] == todo['id'] and d['text'] == 'Finish Design guides' for d in said)
+
+
+def test_a_task_can_start_the_same_day_the_one_before_it_ends(as_user):
+    """Work that carries straight on: a lag of -1 day starts it the day the one before it ends."""
+    ana = as_user('ana')
+    p = _project(ana)
+    a = _task(ana, p, title='Harvest', duration=3)
+    # The day after is the ordinary case.
+    b = _task(ana, a['project'], title='Weigh', duration=1, after=[{'id': a['task_id']}])
+    assert _by_title(b['project'], 'Harvest')['end'] == '2026-12-03'
+    assert _by_title(b['project'], 'Weigh')['start'] == '2026-12-04'
+
+    # Set to carry straight on, it starts the day Harvest ends instead.
+    r = _ok(ana.put(f"/api/tasks/{b['task_id']}", json={'after': [{'id': a['task_id'], 'lag': -1}]}))
+    assert _by_title(r['project'], 'Weigh')['start'] == '2026-12-03'
+    assert _by_title(r['project'], 'Weigh')['after'][0]['lag'] == -1
+
+    # Harvest running longer still carries it along.
+    r = _ok(ana.put(f"/api/tasks/{a['task_id']}", json={'duration': 5}))
+    assert _by_title(r['project'], 'Harvest')['end'] == '2026-12-05'
+    assert _by_title(r['project'], 'Weigh')['start'] == '2026-12-05'

@@ -441,7 +441,12 @@ class _Writer:
             cell = grid.rows[0].cells[c]
             p = cell.paragraphs[0]
             self.grey(p, f'{sheet.col_name(c)} ', 7.5)
-            p.add_run(col.get('name') or '').bold = True
+            # The name keeps its formatting, as a cell's text does; a heading is bold throughout.
+            start = len(p.runs)
+            for child in richtext.parse(content.cell_markup(col.get('name'))).children:
+                self._inline(p, child, [], {})
+            for run in p.runs[start:]:
+                run.bold = True
             if col.get('unit'):
                 self.grey(p, f' ({col["unit"]})', 8)
             if col.get('kind') == 'formula' and col.get('formula'):

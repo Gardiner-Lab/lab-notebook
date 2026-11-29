@@ -5,6 +5,40 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.40.0] - 2026-11-29
+
+### Added
+- **Ctrl+Z steps back through a whole table, cell to cell.** The browser's own undo keeps to the one
+  cell you are in and forgets it the moment you leave, so an edit made in the cell before could not
+  be taken back. Each table now keeps what it has been — up to 200 steps — and Ctrl+Z (Ctrl+Y or
+  Ctrl+Shift+Z forward) walks them, putting the caret back where the change was. Typing on in a cell
+  is one step until you pause or move, as the browser counts it; who ticked a tick and when is the
+  server's stamp, not a change of yours to step over.
+- **A column can be set to the width you want.** Drag the edge of a heading. Left alone a column
+  still takes the width its contents ask for; once set it stays, and the width is kept with the
+  column. The grip holds the pointer for the whole drag, so the edge follows it even outside the
+  table or the window and letting go is never missed.
+- **A column heading takes the formatting a cell does** — bold, italic, underlined, a marker, a
+  letter colour — so a heading can read UV-A with the A underlined. It keeps that formatting in the
+  Word and PDF exports and is still found by search.
+- **A task can start the same day the one it waits for ends.** For work that carries straight on.
+  Waiting now reads as a choice — the same day it ends, the day after, or later — instead of a bare
+  number of days whose 0 meant "the next day".
+
+### Fixed
+- **The marker pen works in a table cell and in a step.** A colour chosen with nothing selected
+  changed only the toolbar: there was no selection to mark and what was typed next was never marked,
+  so in a table the marker appeared not to work at all. Typing with the marker on now marks what is
+  typed, in a one-line box as in text, and choosing a second colour starts a fresh stretch in it
+  rather than carrying the old colour on.
+- **A marker colour shows the colour it is.** Blue, green and pink marks in table cells and in step
+  text were all drawn yellow: the cell and step rules outranked the colour's own.
+- **The A on the bar is visible when it is off**, instead of a dark glyph on the dark toolbar, and
+  its black "ordinary colour" takes a colour off again rather than setting black.
+- **Clicking out of a cell and back in keeps that cell's undo.** Every table change rewrote every
+  cell, which threw away what the browser holds for Ctrl+Z inside it. A cell is only rewritten when
+  its contents have actually changed.
+
 ## [0.39.0] - 2026-11-25
 
 ### Added

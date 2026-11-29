@@ -7,6 +7,11 @@
 /* --- dates ----------------------------------------------------------------------------------------- */
 
 const DAY_MS = 864e5;
+/**
+ * How a task's wait on another reads: a lag of -1 day starts it the same day that one ends, 0 the day
+ * after (the ordinary case, left unsaid), and more than that later still.
+ */
+const lagLabel = (lag) => (lag === -1 ? ' (same day)' : lag ? ` +${lag} d` : '');
 /** A "YYYY-MM-DD" as a whole number of days, for arithmetic. */
 const dayNo = (iso) => { const [y, m, d] = String(iso).split('-').map(Number); return Math.round(Date.UTC(y, m - 1, d) / DAY_MS); };
 const isoOf = (n) => new Date(n * DAY_MS).toISOString().slice(0, 10);
@@ -255,7 +260,7 @@ const Projects = {
       el('td', { class: 'nowrap' }, dayMonthYear(t.start)),
       el('td', { class: 'nowrap' }, dayMonthYear(t.end)),
       el('td', { class: 'nowrap hint' }, `${dayNo(t.end) - dayNo(t.start) + 1} d`),
-      el('td', { class: 'hint' }, t.after.map((a) => `${titleOf[a.id] || '?'}${a.lag ? ` +${a.lag} d` : ''}`).join(', ')),
+      el('td', { class: 'hint' }, t.after.map((a) => `${titleOf[a.id] || '?'}${lagLabel(a.lag)}`).join(', ')),
       el('td', { class: 'nowrap' },
         el('button', { class: 'icon-btn', title: 'Change this task', onclick: () => this.editTask(project, t) }, glyph('pencil')),
         el('button', { class: 'icon-btn', title: 'Add a subtask', onclick: () => this.editTask(project, null, { wp_id: t.wp_id, parent_id: t.id }) }, '＋')));
@@ -286,7 +291,7 @@ const Projects = {
           project.can_manage ? el('button', { class: 'icon-btn', title: 'Delete the project', onclick: () => this.deleteProject(project) }, glyph('trash')) : null)),
       project.description ? el('p', { class: 'project-description', text: project.description }) : null,
       el('p', { class: 'hint' }, `${project.members.map(who).join(', ')}. `,
-        'A task that waits for others starts the day after they finish; change when one finishes, or tick it done, and what waits for it moves too.'),
+        'A task that waits for others starts the day after they finish, or the same day if you set it to carry straight on; change when one finishes, or tick it done, and what waits for it moves too.'),
       project.tasks.length ? Gantt.render(project, wpOf) : null,
       project.workpackages.map(wpBlock),
       el('div', { class: 'wp-add' }, el('button', { class: 'btn btn-primary btn-sm', onclick: () => this.editWp(project, null) }, '＋ Work package')));
@@ -440,24 +445,43 @@ const Projects = {
       const from = inherited();
       const waiting = waits.size > 0 || !!from;
       start.disabled = waiting;
-      startNote.textContent = waits.size ? 'Set by what it waits for: it starts the day after the last of them finishes, plus any lag.'
+      startNote.textContent = waits.size ? 'Set by what it waits for: by when the last of them finishes, and whether this one carries on the same day, the day after, or later.'
         : from ? `Set by what “${from.title}” waits for, as it is one of its subtasks.`
           : 'It keeps this start until it is given something to wait for.';
     };
     parentPick.addEventListener('change', showStart);
     const waitList = el('div', { class: 'wait-list' }, candidates.length ? candidates.map((r) => {
-      const lag = el('input', { type: 'number', class: 'lag', min: -365, max: 3650, value: waits.get(r.t.id) || 0,
-        title: 'Days to wait after it finishes (0: the next day)', disabled: !waits.has(r.t.id) || null,
-        oninput: (e) => { if (waits.has(r.t.id)) waits.set(r.t.id, Number(e.target.value) || 0); } });
-      return el('label', { class: 'wait-item' },
-        el('input', { type: 'checkbox', checked: waits.has(r.t.id) || null, onchange: (e) => {
-          if (e.target.checked) waits.set(r.t.id, Number(lag.value) || 0); else waits.delete(r.t.id);
-          lag.disabled = !e.target.checked;
-          showStart();
-        } }),
+      // When this task starts in relation to the one it waits for: the same day that one ends (for work
+      // that carries straight on, a lag of -1 day), the day after it (0), or later still.
+      const held = waits.get(r.t.id);
+      const lag = el('input', { type: 'number', class: 'lag', min: -365, max: 3650,
+        value: typeof held === 'number' && held > 0 ? held : 1,
+        title: 'How many days after it finishes this one starts' });
+      const when = el('select', { class: 'wait-when', title: 'When this task starts',
+        onchange: () => { set(); showStart(); } },
+      el('option', { value: 'same' }, 'same day it ends'),
+      el('option', { value: 'next' }, 'the day after'),
+      el('option', { value: 'later' }, 'later'));
+      when.value = typeof held !== 'number' ? 'next' : held === -1 ? 'same' : held === 0 ? 'next' : 'later';
+      if (typeof held === 'number' && held < -1) { when.value = 'later'; lag.value = held; }
+      const lagOf = () => (when.value === 'same' ? -1 : when.value === 'next' ? 0 : Number(lag.value) || 0);
+      const box = el('input', { type: 'checkbox', checked: waits.has(r.t.id) || null,
+        onchange: () => { set(); showStart(); } });
+      // The controls only apply while the task is ticked, and the day count only for "later".
+      const set = () => {
+        if (box.checked) waits.set(r.t.id, lagOf()); else waits.delete(r.t.id);
+        when.disabled = !box.checked;
+        lag.disabled = !box.checked || when.value !== 'later';
+        lag.hidden = when.value !== 'later';
+        dayWord.hidden = lag.hidden;
+      };
+      const dayWord = el('span', { class: 'hint' }, 'd');
+      lag.addEventListener('input', () => { if (box.checked) waits.set(r.t.id, lagOf()); });
+      set();
+      return el('label', { class: 'wait-item' }, box,
         el('span', { class: 'wait-title', style: `padding-left:${r.depth}rem` }, r.t.title,
           el('span', { class: 'hint' }, ` · ends ${dayMonthYear(r.t.end)}`)),
-        el('span', { class: 'hint' }, '+'), lag, el('span', { class: 'hint' }, 'd'));
+        when, lag, dayWord);
     }) : el('p', { class: 'hint' }, 'No other tasks in the project yet.'));
     showStart();
     const people = new Set(task?.people || []);
@@ -493,7 +517,7 @@ const Projects = {
         hasKids ? el('p', { class: 'hint' }, `Its dates are those of its ${task.subtasks} subtasks: ${dayMonthYear(task.start)} – ${dayMonthYear(task.end)}.`)
           : el('div', { class: 'meeting-row' }, field('Start', start, startNote), field('Length (days)', days, 'Calendar days, the start day counted.')),
         el('div', { class: 'meeting-field' }, el('span', {}, 'Waits for'), waitList,
-          el('span', { class: 'hint' }, 'Tick the tasks that must finish first. A lag adds days after one finishes (e.g. 2 for seeds to dry).')),
+          el('span', { class: 'hint' }, 'Tick the tasks that must finish first, and say when this one starts: the same day that one ends (work that carries straight on), the day after, or later (e.g. 2 days for seeds to dry).')),
         el('div', { class: 'meeting-field' }, el('span', {}, 'People working on it'), peopleBox),
         hasKids ? null : el('div', { class: 'meeting-row' },
           el('label', { class: 'meeting-person' }, done, ' Done'), field('Done on', doneOn, 'Done on another day than planned: what waits for it moves to follow.')))),
@@ -541,7 +565,7 @@ const Projects = {
         t.people.length ? el('span', {}, ' · ', glyph('people'), ` ${t.people.map(who).join(', ')}`) : null,
         el('button', { class: 'btn btn-secondary btn-sm', onclick: open }, glyph('pencil'), ' Change task')),
       t.after.length ? el('div', {}, el('span', { class: 'hint' }, 'Waits for: '), t.after.map((a, i) => [i ? ', ' : '', link(a),
-        el('span', { class: 'hint' }, ` (${a.done_on ? 'done' : 'ends'} ${dayMonthYear(a.done_on || a.end)}${a.lag ? `, +${a.lag} d` : ''})`)])) : null,
+        el('span', { class: 'hint' }, ` (${a.done_on ? 'done' : 'ends'} ${dayMonthYear(a.done_on || a.end)}${a.lag === -1 ? ', same day' : a.lag ? `, +${a.lag} d` : ''})`)])) : null,
       t.waiting.length ? el('div', {}, el('span', { class: 'hint' }, 'Waiting for it: '), t.waiting.map((a, i) => [i ? ', ' : '', link(a)])) : null,
       t.subtasks.length ? el('div', {}, el('span', { class: 'hint' }, 'Subtasks: '), t.subtasks.map((a, i) => [i ? ', ' : '', link(a),
         a.done_on ? ' ✓' : ''])) : null,

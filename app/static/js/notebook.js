@@ -573,6 +573,30 @@ const MARKERS = { yellow: '#fef08a', green: '#bbf7d0', blue: '#bfdbfe', pink: '#
 const NO_COLOUR = '#010203';
 // The marker is switched on and off like a pen: on, what is typed is marked; off, it is plain, even next to marked text.
 const Marker = { on: false, colour: 'yellow' };
+// The colour of the letters the bar's A puts on, kept until another is chosen, so a colour used over
+// and over takes one click. 'none' is the ordinary colour of text, which the A shows black.
+const Letter = { colour: 'none' };
+const LETTER_BLACK = '#2b2620';
+
+// What each table has been, so Ctrl+Z steps back through a table from cell to cell. The browser's own
+// undo keeps to one cell and forgets it once you leave. Kept by the table's id, so it lasts while the
+// page is drawn again; `last` is the table changed most recently, which Ctrl+Z goes back in when you
+// have clicked out of the table and are not typing anywhere else.
+const TableHistory = { byId: new Map(), last: null, LIMIT: 200, PAUSE: 1500 };
+document.addEventListener('keydown', (e) => {
+  const key = e.key.toLowerCase();
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || (key !== 'z' && key !== 'y')) return;
+  const a = document.activeElement;
+  if (a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName))) return;
+  const last = TableHistory.last;
+  if (!last || !last.wrap.isConnected) return;
+  e.preventDefault();
+  last.step(key === 'y' || e.shiftKey);
+});
+// Typing anywhere else on the page makes that, not the table, the last thing changed.
+document.addEventListener('input', (e) => {
+  if (!e.target.closest?.('.table-block')) TableHistory.last = null;
+}, true);
 
 /* --- attached documents, shown in the page ------------------------------------------- */
 
@@ -1700,6 +1724,18 @@ const Blocks = {
     input.select();
   },
 
+  /**
+   * Typing with the marker on marks what is typed, in a one-line box (a step, a table cell) as in text.
+   * Without this a colour chosen with nothing selected changed only the bar: there was no selection to
+   * mark, and typing on was never marked, so in a table the marker appeared not to work at all.
+   */
+  markerTyping(area, sync) {
+    area.addEventListener('beforeinput', (e) => {
+      if (e.inputType !== 'insertText' || !e.data) return;
+      if (this.typeWithMarker(area, e.data)) { e.preventDefault(); sync(); }
+    });
+  },
+
   typeWithMarker(area, text) {
     const sel = window.getSelection();
     if (!sel.rangeCount || !sel.isCollapsed || !area.contains(sel.anchorNode)) return false;
@@ -1707,26 +1743,36 @@ const Blocks = {
     const inside = range.startContainer.nodeType === Node.ELEMENT_NODE ? range.startContainer : range.startContainer.parentElement;
     const mark = inside.closest('mark:not(.hl-none)');
     const marked = !!(mark && area.contains(mark));
+    const wanted = `hl-${Marker.colour}`;
+    // Typing on inside marked text that is not the colour the marker is now set to starts a fresh
+    // stretch in the chosen colour. Without this the browser carries the surrounding colour on, so
+    // choosing a second colour said it had switched but nothing switched.
+    const recolour = marked && mark.className !== wanted;
     // Just after marked text (at the end of a line, say), a browser would carry on in it: decided here instead.
     const before = !marked && range.startContainer.nodeType === Node.ELEMENT_NODE && range.startOffset > 0
       ? range.startContainer.childNodes[range.startOffset - 1] : null;
     // A space put in by hand at the end of a line would not show (nor keep the cursor): a fixed one does.
     const typed = document.createTextNode(text.replace(/ /g, '\u00a0'));
-    if (before?.nodeType === Node.ELEMENT_NODE && before.matches('mark:not(.hl-none)')) {
-      if (Marker.on) before.append(typed); else before.after(typed);
-    } else if (Marker.on === marked) return false;
-    else if (Marker.on) {
-      const node = el('mark', { class: `hl-${Marker.colour}` }, typed);
-      range.insertNode(node);
+    const prev = before?.nodeType === Node.ELEMENT_NODE && before.matches('mark:not(.hl-none)') ? before : null;
+    if (prev) {
+      // Carry on in the stretch just before only when it is the colour the marker is set to.
+      if (!Marker.on) prev.after(typed);
+      else if (prev.className === wanted) prev.append(typed);
+      else prev.after(el('mark', { class: wanted }, typed));
+    } else if (Marker.on === marked && !recolour) return false;
+    else if (Marker.on && !marked) {
+      range.insertNode(el('mark', { class: wanted }, typed));
     } else {
-      // What comes after the cursor stays marked, in a mark of its own after the typed text.
+      // What comes after the cursor stays as it was, in a mark of its own, and what is typed goes
+      // between: plain when the marker is off, in its colour when the colour has changed.
       const rest = document.createRange();
       rest.setStart(range.startContainer, range.startOffset);
       rest.setEnd(mark, mark.childNodes.length);
       const after = mark.cloneNode(false);
       after.append(rest.extractContents());
-      mark.after(typed);
-      if (after.textContent) typed.after(after);
+      const added = Marker.on ? el('mark', { class: wanted }, typed) : typed;
+      mark.after(added);
+      if (after.textContent) added.after(after);
       if (!mark.textContent) mark.remove();
     }
     const caret = document.createRange();
@@ -1767,6 +1813,7 @@ const Blocks = {
     if (!editable) return area;
     const sync = () => onInput(this.storableInline(area));
     area.addEventListener('input', sync);
+    this.markerTyping(area, sync);
     area.addEventListener('paste', (e) => {
       e.preventDefault();
       const clip = e.clipboardData;
@@ -2136,6 +2183,48 @@ const Blocks = {
     let design = !!block._design && ctx.editable;
     const cells = [];             // {input, r, c, view}
 
+    // How wide each column is. Left alone a column takes the width its contents ask for; dragging the
+    // edge of a heading sets it, and the width is kept with the column. A cell's text wraps, so a
+    // column that has been set stays the width it was given.
+    const setWidth = (node, w) => {
+      if (!node) return;
+      for (const key of ['width', 'minWidth', 'maxWidth']) node.style[key] = w ? `${w}px` : '';
+      node.querySelector('.cell')?.classList.toggle('sized', !!w);
+    };
+    const widthStyle = (c) => {
+      const w = block.columns[c] && block.columns[c].width;
+      return w ? `width:${w}px;min-width:${w}px;max-width:${w}px` : null;
+    };
+    // The pointer is held by the grip for the whole drag, so the width follows it even where the pointer
+    // goes outside the table or the window, and letting go is never missed.
+    const grab = (e, c) => {
+      if (e.button) return;
+      e.preventDefault();
+      const grip = e.currentTarget;
+      const th = grip.closest('th');
+      const tbl = th.closest('table');
+      const from = e.clientX;
+      const was = block.columns[c].width || Math.round(th.getBoundingClientRect().width);
+      grip.classList.add('dragging');
+      try { grip.setPointerCapture(e.pointerId); } catch { /* older browser: the page still follows the pointer */ }
+      const move = (m) => {
+        const w = Math.max(44, Math.round(was + (m.clientX - from)));
+        block.columns[c].width = w;
+        setWidth(th, w);
+        for (const tr of tbl.querySelectorAll('tbody tr')) setWidth(tr.children[c], w);
+      };
+      const done = () => {
+        grip.removeEventListener('pointermove', move);
+        grip.removeEventListener('pointerup', done);
+        grip.removeEventListener('pointercancel', done);
+        grip.classList.remove('dragging');
+        changed();
+      };
+      grip.addEventListener('pointermove', move);
+      grip.addEventListener('pointerup', done);
+      grip.addEventListener('pointercancel', done);
+    };
+
     const update = () => {
       const computed = Sheet.compute(block);
       for (const cell of cells) {
@@ -2149,7 +2238,10 @@ const Blocks = {
         const plain = Sheet.plain(String(raw));
         const isFormula = !!shown.formula || plain.trim().startsWith('=');
         const written = !isFormula && (kind === 'text' || plain.trim() === String(shown.display));
-        cell.input.innerHTML = written ? String(raw) : escapeHtml(shown.display);
+        // Only when it differs, so that a cell whose text has not changed keeps what the browser
+        // holds for Ctrl+Z in it (every table change used to rewrite every cell, undo and all).
+        const html = written ? String(raw) : escapeHtml(shown.display);
+        if (cell.input.innerHTML !== html) cell.input.innerHTML = html;
         Blocks.decorateLinks(cell.input);
         // Links put in with @ show as links over the cell while it is not being changed.
         const parts = cell.view ? cellLinks(raw) : null;
@@ -2165,24 +2257,101 @@ const Blocks = {
           : (kind === 'scaled' && raw !== '' ? `${raw} per ${block.scale?.base ?? 1}` : ''));
       }
     };
-    const changed = () => { update(); ctx.changed(); };
+    // Ctrl+Z and Ctrl+Y over the whole table: each step is the table as it was, and where it was changed.
+    // Typing on in one cell is one step until you pause or leave the cell, as the browser counts it.
+    // A tick is kept as ticked or not: who ticked it and when is stamped on by the server after a save,
+    // and that is not a change of yours to step back over.
+    const snap = () => JSON.stringify({ columns: block.columns, scale: block.scale ?? null,
+      rows: block.rows.map((row) => ({ ...row, cells: row.cells.map((v) => (v && typeof v === 'object' ? { done: true } : v)) })) });
+    let hist = TableHistory.byId.get(block.id);
+    if (!hist || hist.current !== snap()) {
+      // New, or changed since it was last drawn (by someone else, or reloaded): start afresh.
+      hist = { undo: [], redo: [], current: snap(), key: null, at: 0 };
+      TableHistory.byId.set(block.id, hist);
+    }
+    const remember = (where = null, key = null) => {
+      const now = snap();
+      if (now === hist.current) return;
+      const time = Date.now();
+      if (!(key && key === hist.key && time - hist.at < TableHistory.PAUSE)) {
+        hist.undo.push({ state: hist.current, where });
+        if (hist.undo.length > TableHistory.LIMIT) hist.undo.shift();
+      }
+      hist.redo.length = 0;
+      hist.current = now;
+      hist.key = key;
+      hist.at = time;
+      TableHistory.last = hist;
+    };
+    hist.wrap = wrap;
+    hist.step = (redo) => {
+      const entry = (redo ? hist.redo : hist.undo).pop();
+      if (!entry) return;
+      (redo ? hist.undo : hist.redo).push({ state: hist.current, where: entry.where });
+      hist.current = entry.state;
+      hist.key = null;
+      TableHistory.last = hist;
+      const was = JSON.parse(entry.state);
+      // A tick still there keeps who ticked it and when.
+      const stamped = new Map();
+      for (const row of block.rows) row.cells.forEach((v, c) => { if (v && v.by) stamped.set(`${row.id}|${c}`, v); });
+      for (const row of was.rows) row.cells.forEach((v, c) => { if (v && stamped.has(`${row.id}|${c}`)) row.cells[c] = stamped.get(`${row.id}|${c}`); });
+      block.columns = was.columns;
+      block.rows = was.rows;
+      block.scale = was.scale;
+      draw();
+      update();
+      ctx.changed();
+      // Back to where the change was, with the caret at its end.
+      const w = entry.where;
+      const box = !w ? null : w.name
+        ? wrap.querySelectorAll('th .col-name')[w.c]
+        : cells.find((x) => x.r === w.r && x.c === w.c)?.input;
+      if (box) {
+        box.focus();
+        const sel = window.getSelection();
+        sel.selectAllChildren(box);
+        sel.collapseToEnd();
+      }
+    };
+    const undoKeys = (e) => {
+      const key = e.key.toLowerCase();
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || (key !== 'z' && key !== 'y')) return;
+      if (!e.target.closest('.cell, .col-name')) return;   // the title and ⚙ boxes keep their own undo
+      e.preventDefault();
+      e.stopPropagation();
+      hist.step(key === 'y' || e.shiftKey);
+    };
+    if (ctx.editable) {
+      wrap.addEventListener('keydown', undoKeys, true);
+      // Undo from the browser's menu, too.
+      wrap.addEventListener('beforeinput', (e) => {
+        if (e.inputType !== 'historyUndo' && e.inputType !== 'historyRedo') return;
+        if (!e.target.closest('.cell, .col-name')) return;
+        e.preventDefault();
+        hist.step(e.inputType === 'historyRedo');
+      }, true);
+    }
+    const changed = (where = null, key = null) => { update(); remember(where, key); ctx.changed(); };
 
     const draw = () => {
       cells.length = 0;
       const n = block.columns.length;
-      const head = el('tr', {}, block.columns.map((col, c) => el('th', { class: `kind-${col.kind}` },
-        design ? this.columnEditor(block, c, () => { draw(); changed(); }) : [
+      const head = el('tr', {}, block.columns.map((col, c) => el('th', { class: `kind-${col.kind}`, style: widthStyle(c) },
+        design ? this.columnEditor(block, c, () => { draw(); changed(); }, (key) => remember(null, `col:${c}:${key}`)) : [
           el('span', { class: 'col-letter' }, Sheet.colName(c)),
           // The name is changed where it is, by clicking it; the rest of a column under ⚙ Columns.
+          // It takes the same formatting as a cell does — bold, underlined, a marker — so a heading
+          // can read UV-A with the A underlined.
           ctx.editable
-            ? el('input', {
-              type: 'text', class: 'col-name', value: col.name || '', placeholder: 'Name', title: 'The column\'s name: click to change it',
-              style: `width:${Math.max(4, (col.name || '').length + 1)}ch`,
-              onfocus: (e) => e.target.select(),
-              oninput: (e) => { col.name = e.target.value; e.target.style.width = `${Math.max(4, col.name.length + 1)}ch`; ctx.changed(); },
-              onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } },
-            })
-            : el('span', { text: col.name || '' }),
+            ? Blocks.inlineEditor({ class: 'col-name', 'data-placeholder': 'Name',
+              title: 'The column\'s name: click to change it' }, col.name || '',
+            { onInput: (name) => { col.name = name; remember({ c, name: true }, `name:${c}`); ctx.changed(); } })
+            : el('span', { class: 'col-name', html: col.name || '' }),
+          // The edge of a heading, dragged, sets how wide the column is.
+          ctx.editable ? el('span', { class: 'col-grip', title: 'Drag to set how wide this column is; double-click for automatic',
+            onpointerdown: (e) => grab(e, c),
+            ondblclick: () => { delete block.columns[c].width; draw(); changed(); } }) : null,
           col.unit ? el('span', { class: 'col-unit' }, ` (${col.unit})`) : null,
           col.kind === 'formula' && col.formula ? el('div', { class: 'col-formula', text: col.formula }) : null,
           col.kind === 'fill' ? el('div', { class: 'col-formula' }, 'fill in') : null,
@@ -2200,27 +2369,33 @@ const Blocks = {
           });
           const label = el('span', { class: 'tick', 'data-tick': `${block.id}|${row.id}|${c}` },
             value && value.by ? `${who(value.by)} · ${localTime(value.at)}` : '');
-          return el('td', { class: 'cell-check' }, box, label);
+          return el('td', { class: 'cell-check', style: widthStyle(c) }, box, label);
         }
         // Text and fill-in cells take links with @, as text does: a chemical in a protocol's table, say.
         const linkable = col.kind === 'text' || col.kind === 'fill';
         // A cell takes the same formatting as text does: bold, italic, colour, a marker. It stays
         // one line, and what it says is still read as a number or a formula through the formatting.
+        // Where this cell is, for undo: typing on in it is one step, formatting from the bar its own.
+        const here = { r, c };
+        const cellSync = () => { row.cells[c] = Blocks.storableInline(input); changed(here); };
+        const typed = () => { row.cells[c] = Blocks.storableInline(input); changed(here, `cell:${r}:${c}`); };
         const input = el('div', {
           class: `cell kind-${col.kind}`, contenteditable: ctx.editable ? 'true' : 'false',
           'data-placeholder': col.kind === 'fill' ? (App.note?.space === 'library' ? 'on the day' : 'fill in') : '',
           onfocus: () => {
-            input.innerHTML = String(row.cells[c] ?? '');
+            // Only when it differs: writing the same markup back would throw away what the browser
+            // keeps for Ctrl+Z in this cell, so clicking out of a cell and back in lost its undo.
+            const html = String(row.cells[c] ?? '');
+            if (input.innerHTML !== html) input.innerHTML = html;
             Blocks.decorateLinks(input);
             if (view) view.hidden = true;
             input.classList.remove('has-links');
             selectAll(input);
-            App.showFormatBar(input, () => { row.cells[c] = Blocks.storableInline(input); changed(); });
+            App.showFormatBar(input, cellSync);
           },
-          onblur: () => update(),
+          onblur: () => { hist.key = null; update(); },
           oninput: (e) => {
-            row.cells[c] = Blocks.storableInline(input);
-            changed();
+            typed();
             if (linkable && ctx.editable && e.data === '@') this.linkCell(row, c, null, input, changed);
           },
           // Cells copied from a spreadsheet fill the table from here, right and down, with rows and
@@ -2231,7 +2406,7 @@ const Blocks = {
             if (grid && !(grid.length === 1 && grid[0].length === 1)) {
               e.preventDefault();
               this.fillTable(block, r, c, grid);
-              draw(); changed();
+              draw(); changed(here);
               cells.find((x) => x.r === r && x.c === c)?.input.focus();
               return;
             }
@@ -2241,20 +2416,22 @@ const Blocks = {
               ? this.richFromHtml(clip.getData('text/html'), { inline: true }) : null;
             if (rich) { document.execCommand('insertHTML', false, rich); Blocks.decorateLinks(input); }
             else document.execCommand('insertText', false, clip.getData('text/plain').replace(/\s*[\r\n]+\s*/g, ' '));
-            row.cells[c] = Blocks.storableInline(input);
-            changed();
+            cellSync();
           },
           onkeydown: (e) => {
             // Enter goes down a row, as in a spreadsheet.
             if (e.key === 'Enter') { e.preventDefault(); cells.find((x) => x.r === r + 1 && x.c === c)?.input.focus(); }
           },
         });
+        // A cell takes the marker as text does: on, what is typed in it is marked.
+        if (ctx.editable) Blocks.markerTyping(input, typed);
         const view = linkable ? el('div', { class: 'cell-view', hidden: true, onclick: (e) => {
           if (e.target.closest('a')) { this.followLink(e); return; }
           if (ctx.editable) input.focus();
         } }) : null;
         cells.push({ input, r, c, view });
-        return el('td', { class: linkable ? 'cell-linkable' : null }, input, view);
+        if (block.columns[c] && block.columns[c].width) input.classList.add('sized');
+        return el('td', { class: linkable ? 'cell-linkable' : null, style: widthStyle(c) }, input, view);
       }), ctx.editable ? el('td', { class: 'row-tools' }, el('button', {
         class: 'icon-btn faint', title: 'Remove this row',
         onclick: () => { block.rows.splice(r, 1); draw(); changed(); },
@@ -2265,7 +2442,7 @@ const Blocks = {
         ? el('label', { class: 'scale' }, `${block.scale.label || 'Reactions'} `,
           el('input', {
             type: 'number', min: '0', step: 'any', value: block.scale.value, disabled: !ctx.editable,
-            oninput: (e) => { block.scale.value = Number(e.target.value) || 0; changed(); },
+            oninput: (e) => { block.scale.value = Number(e.target.value) || 0; changed(null, 'scale'); },
           }), design ? el('span', { class: 'hint' }, ' (N in formulas)') : null)
         : null;
       const tools = ctx.editable ? el('div', { class: 'table-tools' },
@@ -2325,9 +2502,9 @@ const Blocks = {
     if (cut) toast(`A table holds at most ${Clip.MAX_ROWS} rows and ${Clip.MAX_COLUMNS} columns: the rest was left out.`, 'error', 7000);
   },
 
-  columnEditor(block, c, redraw) {
+  columnEditor(block, c, redraw, edited = () => {}) {
     const col = block.columns[c];
-    const set = (key) => (e) => { col[key] = e.target.value; if (key === 'kind') redraw(); else App.changed(); };
+    const set = (key) => (e) => { col[key] = e.target.value; if (key === 'kind') redraw(); else { edited(key); App.changed(); } };
     return el('div', { class: 'col-editor' },
       el('input', { type: 'text', value: col.name, placeholder: 'Name', oninput: set('name') }),
       el('select', { onchange: (e) => {
@@ -2341,7 +2518,7 @@ const Blocks = {
         ['fill', 'Fill in on the day'], ['check', 'Tick off']].map(([v, label]) => el('option', { value: v, selected: col.kind === v }, label))),
       el('input', { type: 'text', value: col.unit, placeholder: 'Unit', class: 'unit', oninput: set('unit') }),
       col.kind === 'formula' ? el('input', { type: 'text', value: col.formula, placeholder: '=B*N', class: 'formula',
-        oninput: (e) => { col.formula = e.target.value; App.changed(); } }) : null,
+        oninput: (e) => { col.formula = e.target.value; edited('formula'); App.changed(); } }) : null,
       el('button', { class: 'icon-btn faint', title: 'Remove this column', onclick: () => {
         block.columns.splice(c, 1);
         for (const row of block.rows) row.cells.splice(c, 1);
@@ -2617,6 +2794,7 @@ const App = {
   timer: null,
 
   async init() {
+    this.keepRoomUnderBar();
     setInterval(() => this.refreshMeeting(), 15000);
     try {
       this.me = await api('GET', '/me');
@@ -3979,6 +4157,24 @@ const App = {
     });
   },
 
+  /**
+   * The bar across the top of the page stays put as the page scrolls, so a line scrolled to the top of
+   * the window sits behind it: arrowing up through a text box, the top lines could not be reached at
+   * all. The page keeps the bar's height free whenever it scrolls anything into view. The bar's own
+   * height changes (its tabs wrap onto a second row, the formatting bar joins it), so it is measured.
+   */
+  keepRoomUnderBar() {
+    const bar = document.querySelector('header.tt-bar');
+    if (!bar) return;
+    const room = () => {
+      const h = bar.getBoundingClientRect().height;
+      document.documentElement.style.scrollPaddingTop = `${Math.round(h) + 8}px`;
+    };
+    room();
+    if (window.ResizeObserver) new ResizeObserver(room).observe(bar);
+    else window.addEventListener('resize', room);
+  },
+
   /* the formatting bar for text ---------------------------------------------- */
 
   /**
@@ -3986,10 +4182,15 @@ const App = {
    * selection, or takes the marking off when it is all marked already. ▾ chooses its colour.
    */
   markerTool(area, sync, cmd, bar) {
-    const pen = el('span', { class: 'marker-a', style: `background:${MARKERS[Marker.colour]}` }, '✎');
+    // Off, the pen shows no colour behind it: the bar would otherwise go on showing the last colour
+    // used, as though that colour were still about to be put on what is typed.
+    const penPaint = () => (Marker.on ? MARKERS[Marker.colour] : 'transparent');
+    // Off, the pen is drawn as the bar's other buttons are (light on the dark bar), with no colour behind it.
+    const penInk = () => (Marker.on ? '' : 'inherit');
+    const pen = el('span', { class: 'marker-a', style: `background:${penPaint()};${Marker.on ? '' : 'color:inherit'}` }, '✎');
     const button = el('button', { class: Marker.on ? 'on' : '', title: 'Marker: switch it on or off (with text selected, mark it or unmark it)',
       'aria-pressed': String(Marker.on) });
-    const show = () => { button.classList.toggle('on', Marker.on); button.setAttribute('aria-pressed', String(Marker.on)); pen.style.background = MARKERS[Marker.colour]; };
+    const show = () => { button.classList.toggle('on', Marker.on); button.setAttribute('aria-pressed', String(Marker.on)); pen.style.background = penPaint(); pen.style.color = penInk(); };
     const selected = () => {
       const sel = window.getSelection();
       return sel.rangeCount && !sel.isCollapsed && area.contains(sel.anchorNode) ? sel.getRangeAt(0) : null;
@@ -4060,7 +4261,13 @@ const App = {
       e.preventDefault();
       document.execCommand('styleWithCSS', false, false);
       document.execCommand(command, false, value);
-      Blocks.tidyFormatting(area);
+      // With text selected the browser rewrites it, so the markup is tidied and the selection put
+      // back. With nothing selected there is nothing to tidy: bold and the rest only arm the style
+      // for what is typed next. Tidying then rebuilt the text and put the cursor back by counting
+      // characters, and an empty line counts for none — so the cursor landed at the end of the line
+      // above and typing carried that line's formatting on. Leave the cursor where the browser has it.
+      const sel = window.getSelection();
+      if (sel.rangeCount && !sel.isCollapsed) Blocks.tidyFormatting(area);
       sync();
     };
     // A colour chosen with text selected: all of it that colour, whatever colours its parts had. Without a
@@ -4068,27 +4275,42 @@ const App = {
     const restyle = (e, name, hex) => {
       if (Blocks.restyle(area, 'colour', name)) { e.preventDefault(); sync(); } else cmd('foreColor', hex)(e);
     };
-    // A row of colours under the bar, opened by a button on it.
-    const swatches = (title, glyphText, colours, command, none) => {
+    // The A puts the colour it is showing on, so a colour used over and over takes one click; ▾ chooses
+    // which. The line under the A is that colour, black for the ordinary colour of text.
+    const letterTool = () => {
+      const hexOf = (name) => (name === 'none' ? LETTER_BLACK : TEXT_COLOURS[name]);
+      const a = el('span', { class: 'colour-a', style: `border-bottom-color:${hexOf(Letter.colour)}` }, 'A');
+      // The ordinary colour is shown black but put on as NO_COLOUR, which tidying reads as "take the colour off".
+      const apply = (e) => restyle(e, Letter.colour, Letter.colour === 'none' ? NO_COLOUR : TEXT_COLOURS[Letter.colour]);
+      const show = () => {
+        a.style.borderBottomColor = hexOf(Letter.colour);
+        button.title = Letter.colour === 'none'
+          ? 'Colour of the letters: the ordinary colour (▾ to choose another)'
+          : `Colour of the letters: ${Letter.colour} (▾ to choose another)`;
+      };
+      const button = el('button', { onmousedown: (e) => apply(e) }, a);
+      const choose = (name) => (e) => { Letter.colour = name; menu.hidden = true; show(); apply(e); };
       const menu = el('div', { class: 'format-swatches', hidden: true },
-        Object.entries(colours).map(([name, hex]) => el('button', {
-          class: 'swatch', title: name, style: command === 'foreColor' ? `color:${hex}` : `background:${hex}`,
-          onmousedown: (e) => { restyle(e, name, hex); menu.hidden = true; },
-        }, command === 'foreColor' ? 'A' : '')),
-        el('button', { class: 'swatch none', title: none, onmousedown: (e) => { restyle(e, 'none', NO_COLOUR); menu.hidden = true; } }, '⌀'));
-      const button = el('button', { title, onmousedown: (e) => {
+        Object.entries(TEXT_COLOURS).map(([name, hex]) => el('button', {
+          class: 'swatch', title: name, style: `color:${hex}`, onmousedown: choose(name),
+        }, 'A')),
+        // The ordinary colour of text shows as a black A rather than a ⌀ sign: what it does, not a symbol.
+        el('button', { class: 'swatch none', title: 'No colour: ordinary black text',
+          style: `color:${LETTER_BLACK}`, onmousedown: choose('none') }, 'A'));
+      const more = el('button', { class: 'format-more', title: 'The colour of the letters', onmousedown: (e) => {
         e.preventDefault();
         for (const m of bar.querySelectorAll('.format-swatches')) if (m !== menu) m.hidden = true;
         menu.hidden = !menu.hidden;
-      } }, glyphText);
-      return el('span', { class: 'format-menu' }, button, menu);
+      } }, '▾');
+      show();
+      return el('span', { class: 'format-menu' }, button, more, menu);
     };
     put(bar, 
       el('button', { title: 'Bold (Ctrl+B)', onmousedown: cmd('bold') }, el('b', {}, 'B')),
       el('button', { title: 'Italic (Ctrl+I)', onmousedown: cmd('italic') }, el('i', {}, 'I')),
       el('button', { title: 'Underline (Ctrl+U)', onmousedown: cmd('underline') }, el('u', {}, 'U')),
       el('button', { title: 'Strike through', onmousedown: cmd('strikethrough') }, el('s', {}, 'S')),
-      swatches('Colour of the letters', el('span', { class: 'colour-a' }, 'A'), TEXT_COLOURS, 'foreColor', 'No colour'),
+      letterTool(),
       this.markerTool(area, sync, cmd, bar),
       el('span', { class: 'format-sep' }),
       el('button', { title: 'Heading 1: a title', onmousedown: cmd('formatBlock', 'h1') }, 'H1'),
