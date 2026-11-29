@@ -4276,14 +4276,15 @@ const App = {
       if (Blocks.restyle(area, 'colour', name)) { e.preventDefault(); sync(); } else cmd('foreColor', hex)(e);
     };
     // The A puts the colour it is showing on, so a colour used over and over takes one click; ▾ chooses
-    // which. The line under the A is that colour, black for the ordinary colour of text.
+    // which. The A is drawn in that colour, black for the ordinary colour of text — the same way the
+    // swatches in the menu show theirs.
     const letterTool = () => {
       const hexOf = (name) => (name === 'none' ? LETTER_BLACK : TEXT_COLOURS[name]);
-      const a = el('span', { class: 'colour-a', style: `border-bottom-color:${hexOf(Letter.colour)}` }, 'A');
+      const a = el('span', { class: 'colour-a', style: `color:${hexOf(Letter.colour)}` }, 'A');
       // The ordinary colour is shown black but put on as NO_COLOUR, which tidying reads as "take the colour off".
       const apply = (e) => restyle(e, Letter.colour, Letter.colour === 'none' ? NO_COLOUR : TEXT_COLOURS[Letter.colour]);
       const show = () => {
-        a.style.borderBottomColor = hexOf(Letter.colour);
+        a.style.color = hexOf(Letter.colour);
         button.title = Letter.colour === 'none'
           ? 'Colour of the letters: the ordinary colour (▾ to choose another)'
           : `Colour of the letters: ${Letter.colour} (▾ to choose another)`;

@@ -5,6 +5,13 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.40.1] - 2026-11-29
+
+### Changed
+- **The A on the formatting bar is drawn in the colour it will put on**, instead of showing that
+  colour as a line underneath it. The swatches in its ▾ menu already worked that way, so the
+  button and the menu now read alike, and the letter is bold to make the colour easier to see.
+
 ## [0.40.0] - 2026-11-29
 
 ### Added

@@ -269,10 +269,11 @@ div.step-text:empty::before { content: attr(data-placeholder); color: var(--mute
 .format-bar .format-more { min-width: 0; padding: .2rem .15rem; font-size: .7rem; }
 .format-bar .format-sep { width: 1px; margin: .2rem .15rem; background: rgba(255,255,255,.25); }
 .format-bar .format-menu { position: relative; display: inline-flex; }
-/* The A sits on a light patch, as the marker's pen does, so the line under it reads whatever colour it
-   is — black included, which is the ordinary colour of text and what the A starts on. */
+/* The A sits on a light patch, as the marker's pen does, so the letter itself can be drawn in whatever
+   colour is chosen — black included, which is the ordinary colour of text and what the A starts on.
+   The colour is set on the element by notebook.js; it used to be shown as a line underneath. */
 .format-bar .colour-a { display: inline-block; background: var(--tt-sunk); color: var(--tt-text);
-    border-radius: .2rem; padding: 0 .25rem; border-bottom: 3px solid var(--tt-text); line-height: 1.2; }
+    border-radius: .2rem; padding: 0 .25rem; font-weight: 700; line-height: 1.2; }
 .format-bar .marker-a { background: #fef08a; color: var(--tt-text); border-radius: .2rem; padding: 0 .2rem; }
 .format-swatches { position: absolute; top: 100%; left: 0; margin-top: .3rem; display: flex; gap: .2rem; padding: .3rem;
     background: #fff; border: 1px solid var(--border); border-radius: .4rem; box-shadow: 0 4px 12px rgba(0,0,0,.15); }
