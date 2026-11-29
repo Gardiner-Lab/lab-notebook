@@ -949,3 +949,64 @@ def test_a_silly_column_width_is_not_kept(as_user):
          'rows': [{'cells': ['1', '2']}]}])
     columns = ana.get(f"/api/notes/{note['id']}").get_json()['note']['content'][0]['columns']
     assert 'width' not in columns[0] and 'width' not in columns[1]
+
+
+def _notebook_js():
+    from pathlib import Path
+    return Path('app/static/js/notebook.js').read_text(encoding='utf-8')
+
+
+def _modal_source():
+    js = _notebook_js()
+    start = js.index('function modal(')
+    return js[start:js.index('\nfunction ', start + 1)]
+
+
+def test_a_dialog_closes_on_escape_and_keeps_focus_inside_it():
+    """
+    Every dialog comes through modal(), and none of them answered Escape; focus also stayed behind in
+    the page, so what was typed with a dialog open went into the note underneath it.
+    """
+    src = _modal_source()
+    assert "e.key === 'Escape'" in src, 'Escape must close a dialog'
+    assert 'addEventListener(\'keydown\'' in src and 'removeEventListener(\'keydown\'' in src, (
+        'the key handler must go when the dialog goes, or closed dialogs keep answering')
+    # Only the dialog on top answers Escape, so one opened from another leaves that one open.
+    assert ".modal-backdrop')].pop() !== backdrop" in src
+    # Focus goes in, round inside, and back out to where it was.
+    assert "e.key !== 'Tab'" in src, 'Tab must be kept inside the dialog'
+    assert 'returnTo' in src and 'returnTo.focus(' in src, 'focus must go back where it was'
+    assert 'dialog.contains(document.activeElement)' in src, (
+        "a dialog that focuses its own box (a picker's search) must not have that taken away")
+
+
+def test_a_dialog_is_named_for_a_screen_reader():
+    src = _modal_source()
+    assert "'aria-modal': 'true'" in src
+    assert "'aria-labelledby': titleId" in src and 'id: titleId' in src
+
+
+def test_a_tick_in_a_table_can_be_hit_anywhere_in_its_cell():
+    """
+    Only the 13px box ticked; clicking anywhere else in its cell did nothing, which is easy to miss
+    at the bench on a tablet or in gloves.
+    """
+    js = _notebook_js()
+    cell = js[js.index("class: 'cell-check'"):][:700]
+    assert 'onclick' in cell and 'box.click()' in cell, 'the whole cell must tick the box'
+    assert 'e.target === box' in cell, 'a click on the box itself must not tick it twice'
+    assert "box.setAttribute('aria-label'" in js, 'the box must say which column and row it is'
+
+
+def test_every_way_to_add_something_to_a_page_says_what_it_adds():
+    """Five of the insert bar's buttons had a tooltip and five had none."""
+    import re
+    js = _notebook_js()
+    bar = js[js.index("el('div', { class: 'insert-bar' }"):]
+    bar = bar[:bar.index('Attach…')]
+    labels = re.findall(r"'[^']{0,3}(Text|Table|Steps|Protocol…|MoClo reaction…)'", bar)
+    assert set(labels) >= {'Text', 'Table', 'Steps', 'Protocol…', 'MoClo reaction…'}, labels
+    for button in re.split(r"el\('button', \{", bar)[1:]:
+        head = button[:400]
+        assert 'title:' in head, 'an insert button without a tooltip: ' + head[:90]
+

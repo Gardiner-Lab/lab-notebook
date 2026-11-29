@@ -241,6 +241,10 @@ div.step-text:empty::before { content: attr(data-placeholder); color: var(--mute
 .sheet .cell.kind-fill { background: var(--tt-warn-soft); }
 .sheet .cell.error { color: var(--danger); }
 .sheet .cell-check { text-align: center; padding: .25rem; white-space: nowrap; }
+/* The whole cell ticks the box (see notebook.js), so it says so; and the box is a size you can hit. */
+.sheet .cell-check:has(input:not(:disabled)) { cursor: pointer; }
+.sheet .cell-check input[type=checkbox] { width: 1.05rem; height: 1.05rem; vertical-align: middle; cursor: pointer; }
+.sheet .cell-check input[type=checkbox]:disabled { cursor: default; }
 .sheet .row-tools { width: 1.8rem; text-align: center; background: none; border-color: transparent; }
 .table-tools { display: flex; gap: .4rem; flex-wrap: wrap; }
 .col-editor { display: flex; flex-direction: column; gap: .2rem; min-width: 8rem; }

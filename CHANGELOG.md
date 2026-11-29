@@ -5,6 +5,19 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.40.2] - 2026-11-29
+
+### Fixed
+- **Escape closes a dialog, and what you type goes into it.** No dialog answered Escape, and focus
+  stayed behind in the page when one opened, so what was typed with a dialog open went into the note
+  underneath it. Focus now moves into a dialog, goes round inside it with Tab, and goes back to where
+  it was when the dialog closes; a dialog that puts you in its own search box keeps you there.
+- **A tick in a table can be hit anywhere in its cell.** Only the 13px box answered, and clicking
+  beside it did nothing, which at the bench, on a tablet or in gloves is easy to miss. The box is a
+  little larger too, and a screen reader names it by its column and row.
+- Every way to add something to a page, and the page's History, now says what it does when you hover
+  over it, as the buttons beside them already did; the title box says what it is when it is empty.
+
 ## [0.40.1] - 2026-11-29
 
 ### Changed

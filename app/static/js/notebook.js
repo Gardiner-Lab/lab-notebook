@@ -64,11 +64,39 @@ function toast(message, kind = 'info', ms = 3500) {
 }
 
 /** A dialog. `buttons`: [{label, kind, onClick({close, body}) -> false keeps it open}]. */
+/** A column name's words without its formatting, for a screen reader. DOMParser builds the markup
+ *  without running anything in it or loading anything it points at. */
+const plainName = (html) => (new DOMParser().parseFromString(String(html || ''), 'text/html').body.textContent || '').trim();
+
+let modalSeq = 0;
+const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]):not([type=hidden]), select:not([disabled]), '
+  + 'textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
+
+/**
+ * A dialog over the page. Every dialog in the notebook comes through here, so what it does for the
+ * keyboard it does for all of them: Escape closes it, as clicking beside it does; focus moves into it
+ * when it opens and back to where it was when it closes; and Tab goes round inside it. Before, none
+ * of that happened -- Escape did nothing, and focus stayed behind in the page, so what you typed with
+ * a dialog open went into the note underneath it.
+ */
 function modal({ title, build, buttons = [{ label: 'Close', kind: 'secondary' }], wide = false, onClose }) {
   const body = el('div', { class: 'modal-body' });
   const backdrop = el('div', { class: 'modal-backdrop' });
   let closed = false;
-  const close = () => { if (closed) return; closed = true; backdrop.remove(); onClose?.(); };
+  // Where focus was when the dialog opened, to go back to when it closes.
+  const returnTo = document.activeElement;
+  let onKey = null;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    if (onKey) document.removeEventListener('keydown', onKey);
+    backdrop.remove();
+    onClose?.();
+    // Unless what it was on has gone, as when the dialog opened another page.
+    if (returnTo && returnTo !== document.body && returnTo.isConnected && typeof returnTo.focus === 'function') {
+      returnTo.focus({ preventScroll: true });
+    }
+  };
   const foot = el('div', { class: 'modal-foot' },
     buttons.map((b) => el('button', {
       class: `btn ${b.kind === 'secondary' ? 'btn-secondary' : b.kind === 'danger' ? 'btn-danger' : 'btn-primary'}`,
@@ -87,13 +115,45 @@ function modal({ title, build, buttons = [{ label: 'Close', kind: 'secondary' }]
         }
       },
     }, b.label)));
-  backdrop.append(el('div', { class: `modal ${wide ? 'modal-wide' : ''}`, role: 'dialog' },
-    el('div', { class: 'modal-head' }, el('span', { class: 'modal-title', text: title }),
-      el('button', { class: 'icon-btn', title: 'Close', onclick: close }, '✕')),
-    body, foot));
+  const titleId = `modal-title-${++modalSeq}`;
+  const closeButton = el('button', { class: 'icon-btn', title: 'Close', 'aria-label': 'Close', onclick: close }, '✕');
+  const dialog = el('div', { class: `modal ${wide ? 'modal-wide' : ''}`, role: 'dialog',
+    'aria-modal': 'true', 'aria-labelledby': titleId },
+  el('div', { class: 'modal-head' }, el('span', { class: 'modal-title', id: titleId, text: title }), closeButton),
+  body, foot);
+  backdrop.append(dialog);
   backdrop.addEventListener('mousedown', (e) => { if (e.target === backdrop) close(); });
+
+  onKey = (e) => {
+    // Only the dialog on top answers, so one opened from inside another leaves that one be.
+    if ([...document.querySelectorAll('.modal-backdrop')].pop() !== backdrop) return;
+    // Something inside the dialog that wanted Escape for itself has already taken it.
+    if (e.key === 'Escape' && !e.isComposing && !e.defaultPrevented) {
+      e.preventDefault();
+      close();
+      return;
+    }
+    if (e.key !== 'Tab') return;
+    const stops = [...dialog.querySelectorAll(FOCUSABLE)].filter((x) => x.offsetParent !== null);
+    if (!stops.length) { e.preventDefault(); return; }
+    const first = stops[0];
+    const last = stops[stops.length - 1];
+    if (!dialog.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+    else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  };
+  document.addEventListener('keydown', onKey);
+
   document.body.append(backdrop);
   build?.(body, close);
+  // After build, and after any focus build asked for itself (a picker focuses its own search box in a
+  // timeout of its own, queued before this one): only when nothing inside has it yet.
+  setTimeout(() => {
+    if (closed || dialog.contains(document.activeElement)) return;
+    const first = [...body.querySelectorAll(FOCUSABLE), ...foot.querySelectorAll(FOCUSABLE)]
+      .find((x) => x.offsetParent !== null);
+    (first || closeButton).focus({ preventScroll: true });
+  }, 0);
   return { close, body };
 }
 
@@ -2369,7 +2429,18 @@ const Blocks = {
           });
           const label = el('span', { class: 'tick', 'data-tick': `${block.id}|${row.id}|${c}` },
             value && value.by ? `${who(value.by)} · ${localTime(value.at)}` : '');
-          return el('td', { class: 'cell-check', style: widthStyle(c) }, box, label);
+          // The whole cell is the target, not only the 13px box, which at the bench -- on a tablet, or
+          // in gloves -- is easy to miss: clicking beside it did nothing at all. A click on the box
+          // itself ticks it as before (box.click() comes back through here as the box, and stops).
+          box.setAttribute('aria-label', `${plainName(col.name) || 'Tick'}, row ${r + 1}`);
+          return el('td', {
+            class: 'cell-check', style: widthStyle(c),
+            onclick: (e) => {
+              if (e.target === box || box.disabled) return;
+              if (!getSelection().isCollapsed) return;      // selecting who ticked it, not ticking
+              box.click();
+            },
+          }, box, label);
         }
         // Text and fill-in cells take links with @, as text does: a chemical in a protocol's table, say.
         const linkable = col.kind === 'text' || col.kind === 'fill';
@@ -3060,6 +3131,7 @@ const App = {
     const title = fixedTitle
       ? el('h1', { class: 'note-title', text: note.title })
       : el('input', { type: 'text', class: 'note-title', value: note.title,
+        'aria-label': 'Title', placeholder: 'Title',
         oninput: (e) => { note.title = e.target.value; this.changed(); } });
 
     const owner = note.space === 'notebook' && note.owner !== NB.person.username;
@@ -3122,7 +3194,8 @@ const App = {
           class: 'btn btn-secondary btn-sm', title: note.has_children ? 'Export this page and everything under it, as a PDF or a Word document' : 'Export as a PDF or a Word document',
           onclick: async () => { await this.flush(); Exports.open({ id: note.id, title: note.title, hasChildren: note.has_children, kind: note.type }); },
         }, '⤓ Export'),
-        el('button', { class: 'btn btn-secondary btn-sm', onclick: () => this.history() }, glyph('history'), ' History'),
+        el('button', { class: 'btn btn-secondary btn-sm', title: 'Earlier versions of this page, as it was saved',
+          onclick: () => this.history() }, glyph('history'), ' History'),
         el('button', { class: 'btn btn-secondary btn-sm', title: 'Copy, move, place elsewhere, delete', onclick: () => this.moreMenu() }, '⋯')));
 
     const blocks = el('div', { class: 'blocks' });
@@ -3237,14 +3310,18 @@ const App = {
     };
     return el('div', { class: 'insert-bar' },
       el('span', { class: 'hint' }, 'Add:'),
-      el('button', { class: 'btn btn-secondary btn-sm', onclick: () => add({ id: newId(), type: 'text', html: '' }) }, '¶ Text'),
-      el('button', { class: 'btn btn-secondary btn-sm', onclick: () => add({
+      el('button', { class: 'btn btn-secondary btn-sm', title: 'A block of text, to type or paste into',
+        onclick: () => add({ id: newId(), type: 'text', html: '' }) }, '¶ Text'),
+      el('button', { class: 'btn btn-secondary btn-sm',
+        title: 'A table, set up as a reaction mix: amounts per reaction, totals for the number of reactions, and a tick for each one added',
+        onclick: () => add({
         id: newId(), type: 'table', title: '', scale: { label: 'Reactions', value: 1, base: 1 },
         columns: [{ name: 'Component', kind: 'text' }, { name: 'Per reaction', kind: 'number', unit: 'µL' },
           { name: 'Total', kind: 'formula', unit: 'µL', formula: '=B*N' }, { name: 'Added', kind: 'check' }],
         rows: [0, 1, 2].map(() => ({ id: newId(), cells: ['', '', '', null] })),
       }) }, '▦ Table'),
-      el('button', { class: 'btn btn-secondary btn-sm', onclick: () => add({ id: newId(), type: 'steps', title: '', items: [{ id: newId(), text: '' }] }) }, glyph('steps'), ' Steps'),
+      el('button', { class: 'btn btn-secondary btn-sm', title: 'A numbered list of steps',
+        onclick: () => add({ id: newId(), type: 'steps', title: '', items: [{ id: newId(), text: '' }] }) }, glyph('steps'), ' Steps'),
       el('button', { class: 'btn btn-secondary btn-sm', title: 'A gel photo: click the wells you used, and name the sample in each',
         onclick: () => this.addGel(note, add) }, '▥ Gel photo…'),
       note.type === 'meeting' ? el('button', {
@@ -3269,7 +3346,9 @@ const App = {
           withAgenda(section);
         },
       }, glyph('cube'), note.type === 'meeting' ? ' Agenda item…' : ' Task…') : null,
-      note.space !== 'library' ? el('button', { class: 'btn btn-secondary btn-sm', onclick: async () => {
+      note.space !== 'library' ? el('button', { class: 'btn btn-secondary btn-sm',
+        title: 'A copy of a protocol from the library, with its steps and tables, to fill in as you go; its waste disposal joins this page\'s',
+        onclick: async () => {
         const protocol = await pickProtocol();
         if (!protocol) return;
         try {
@@ -3281,7 +3360,9 @@ const App = {
           if (disposal) this.mergeDisposal(disposal);
         } catch (err) { toast(err.message, 'error'); }
       } }, glyph('protocol'), ' Protocol…') : null,
-      el('button', { class: 'btn btn-secondary btn-sm', onclick: async () => {
+      el('button', { class: 'btn btn-secondary btn-sm',
+        title: 'A Golden Gate assembly you saved to your dashboard in the MoClo Library Tool, put on this page as its reaction',
+        onclick: async () => {
         try { const section = await pickMocloReaction(); if (section) add(section); } catch (err) { toast(err.message, 'error'); }
       } }, glyph('cassette'), ' MoClo reaction…'),
       el('label', { class: 'btn btn-secondary btn-sm', title: 'Attach photos or files: they are shown or linked here, and listed under Attachments. You can also paste or drop them into text.' },
