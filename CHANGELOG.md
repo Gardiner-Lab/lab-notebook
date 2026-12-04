@@ -5,6 +5,22 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.41.0] - 2026-12-04
+
+### Added
+- **Add something where you are, not only at the foot of the page.** Every block's gutter gains a
+  ＋ beside its ↑ ↓ ✕: it opens "Add below this block", and what you pick lands at that point,
+  focused and ready to type.
+
+  Until now the Add bar only ever appended to the foot of the page, so a paragraph wanted between
+  two tables of a protocol started at the bottom and had to be walked up with ↑ — a click past
+  every block in between, which is most of them on a protocol built from the template.
+
+  It is the SAME bar, shown in a dialog with a position to insert at, so everything is available
+  at every point — table, steps, gel photo, protocol, MoClo reaction, a seed or stock or plasmid —
+  and not just text. Writing a second list of what can be added would have left two definitions of
+  what a table is, free to drift apart.
+
 ## [0.40.2] - 2026-11-29
 
 ### Fixed

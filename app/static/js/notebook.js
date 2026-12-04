@@ -756,6 +756,26 @@ const Blocks = {
       box.prepend(el('div', { class: 'block-gutter' },
         el('button', { class: 'icon-btn', title: 'Move up', onclick: () => move(-1) }, '↑'),
         el('button', { class: 'icon-btn', title: 'Move down', onclick: () => move(1) }, '↓'),
+        // Add something straight after THIS block. Everything could already be
+        // added at the foot of the page and walked up with ↑, which is the
+        // hassle on a protocol whose tables you want to keep in place: adding
+        // a paragraph between two tables meant a click per table to get past
+        // them. Same bar, same things to add, placed where you are.
+        el('button', {
+          class: 'icon-btn', title: 'Add something below this block',
+          onclick: () => {
+            let close = () => {};
+            modal({
+              title: 'Add below this block',
+              wide: true,
+              build: (body, done) => {
+                close = done;
+                body.append(App.insertBar(App.note, container, ctx, index + 1, () => close()));
+              },
+              buttons: [{ label: 'Cancel', kind: 'secondary' }],
+            });
+          },
+        }, '＋'),
         el('button', {
           class: 'icon-btn', title: 'Remove this block',
           onclick: () => {
@@ -3286,16 +3306,32 @@ const App = {
     if (fresh) toast('Added a waste disposal box at the foot of the page', 'success', 3000);
   },
 
-  insertBar(note, blocks, ctx) {
+  /**
+   * The row of things that can be added to a page.
+   *
+   * `at` is where they land: the foot of the page by default, or a given
+   * index, which is what the ＋ between blocks uses. The SAME bar serves both,
+   * because a page has one set of things you can add to it and writing that
+   * list twice is how the two would drift apart.
+   *
+   * `done` is called once something has been added, so the menu that opened
+   * this bar can close itself.
+   */
+  insertBar(note, blocks, ctx, at = null, done = null) {
     const add = (block) => {
-      // Above the waste disposal box, which stays at the foot of the page.
-      const foot = note.content.findIndex(isDisposalBox);
-      if (foot >= 0) note.content.splice(foot, 0, block); else note.content.push(block);
+      if (at === null) {
+        // Above the waste disposal box, which stays at the foot of the page.
+        const foot = note.content.findIndex(isDisposalBox);
+        if (foot >= 0) note.content.splice(foot, 0, block); else note.content.push(block);
+      } else {
+        note.content.splice(Math.min(at, note.content.length), 0, block);
+      }
       Blocks.renderList(note.content, blocks, ctx);
       this.changed();
       const added = blocks.querySelector(`[data-block="${block.id}"]`);
       added?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       added?.querySelector('.text-block, input')?.focus();
+      done?.();
     };
     // On a meeting's page a point or an item of the agenda goes with the agenda: before the attendance list.
     const withAgenda = (block) => {
