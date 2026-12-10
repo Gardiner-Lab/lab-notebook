@@ -5,6 +5,16 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.42.1] - 2026-12-10
+
+### Fixed
+- **A column's formula fills down, as in Excel.** It is written for the first row and each row uses its
+  own cells: a Total column of `=SUM(A1:B1)` adds up row 2's cells in row 2, and so on, and changes as
+  they change. It used to add up row 1 in every row. A `$` keeps a reference where it is (`=A1/$A$1`).
+  A formula typed into a cell of its own still means exactly what it says, as in Excel.
+- The cells are worked out again as a column's formula is typed under ⚙ Columns, not only when the
+  table is next drawn.
+
 ## [0.42.0] - 2026-12-10
 
 ### Added

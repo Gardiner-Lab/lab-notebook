@@ -60,8 +60,8 @@
       if (!m) throw new SheetError(`cannot read "${src.slice(pos).trim()}"`);
       pos = TOKEN.lastIndex;
       if (m[1] !== undefined) {
-        const [a, b] = m[1].replace(/\$/g, '').split(':').map(Number);
-        tokens.push({ t: 'rows', r1: a - 1, r2: b - 1 });
+        const [a, b] = m[1].split(':');
+        tokens.push({ t: 'rows', r1: +a.replace('$', '') - 1, r2: +b.replace('$', '') - 1, abs1: a[0] === '$', abs2: b[0] === '$' });
       } else if (m[2] !== undefined) tokens.push({ t: 'num', v: parseFloat(m[2]) });
       else if (m[3] !== undefined) tokens.push({ t: 'str', v: m[3].replace(/""/g, '"') });
       else if (m[4] !== undefined) tokens.push({ t: 'fn', v: m[4].toUpperCase() });
@@ -69,8 +69,8 @@
         if (m[10] !== undefined) {
           if ((m[8] === undefined) !== (m[12] === undefined)) throw new SheetError(`${m[0]}: give both ends a row number, or neither`);
           if (m[8] === undefined) tokens.push({ t: 'cols', c1: colIndex(m[6]), c2: colIndex(m[10]) });
-          else tokens.push({ t: 'range', c1: colIndex(m[6]), r1: +m[8] - 1, c2: colIndex(m[10]), r2: +m[12] - 1 });
-        } else if (m[8] !== undefined) tokens.push({ t: 'ref', c: colIndex(m[6]), r: +m[8] - 1 });
+          else tokens.push({ t: 'range', c1: colIndex(m[6]), r1: +m[8] - 1, c2: colIndex(m[10]), r2: +m[12] - 1, abs1: m[7] === '$', abs2: m[11] === '$' });
+        } else if (m[8] !== undefined) tokens.push({ t: 'ref', c: colIndex(m[6]), r: +m[8] - 1, abs1: m[7] === '$' });
         else tokens.push({ t: 'name', v: m[6].toUpperCase() });
       } else tokens.push({ t: 'op', v: m[13] === ';' ? ',' : m[13] });
     }
@@ -291,6 +291,9 @@
       if (c1 === c2 && ctx.row !== undefined && ctx.row >= r1 && ctx.row <= r2) out.here = out[ctx.row - r1];
       return out;
     };
+    // A column's formula is written for its first row and moves down with each row, as Excel fills a
+    // formula down: in row 3, A1:B1 is A3:B3. A $ before the row number keeps it where it is ($A$1).
+    const at = (r, abs) => (abs ? r : r + (ctx.shift || 0));
     const size = (key) => { if (ctx[key] === undefined) throw new SheetError('a whole column or row needs a table'); return ctx[key]; };
 
     function callIf() {
@@ -324,13 +327,19 @@
       const tok = tokens[i++];
       if (!tok) throw new SheetError('formula ends too soon');
       if (tok.t === 'num' || tok.t === 'str') return tok.v;
-      if (tok.t === 'ref') return ctx.get(tok.r, tok.c);
+      if (tok.t === 'ref') return ctx.get(at(tok.r, tok.abs1), tok.c);
       if (tok.t === 'range') {
-        return block(Math.min(tok.r1, tok.r2), Math.max(tok.r1, tok.r2), Math.min(tok.c1, tok.c2), Math.max(tok.c1, tok.c2));
+        const r1 = at(tok.r1, tok.abs1);
+        const r2 = at(tok.r2, tok.abs2);
+        return block(Math.min(r1, r2), Math.max(r1, r2), Math.min(tok.c1, tok.c2), Math.max(tok.c1, tok.c2));
       }
       // Whole columns (A:C) and whole rows (2:3), as far as the table goes.
       if (tok.t === 'cols') return block(0, size('rows') - 1, Math.min(tok.c1, tok.c2), Math.max(tok.c1, tok.c2));
-      if (tok.t === 'rows') return block(Math.min(tok.r1, tok.r2), Math.max(tok.r1, tok.r2), 0, size('cols') - 1);
+      if (tok.t === 'rows') {
+        const r1 = at(tok.r1, tok.abs1);
+        const r2 = at(tok.r2, tok.abs2);
+        return block(Math.min(r1, r2), Math.max(r1, r2), 0, size('cols') - 1);
+      }
       if (tok.t === 'fn') {
         if (!take('(')) throw new SheetError(`${tok.v} needs (`);
         const name = ALIASES[tok.v] || tok.v;
@@ -453,12 +462,14 @@
     const rowUsed = rows.map((row, r) => columns.some((col, c) => col.kind !== 'check'
       && String(rawAt(r, c) ?? '').trim() !== ''));
 
+    // A cell's formula, and how far down it moves: a cell's own formula stays as written, its
+    // column's is written for the first row and moves down with each row.
     function cellFormula(r, c) {
       const col = columns[c] || {};
       const raw = rawAt(r, c);
-      if (typeof raw === 'string' && raw.trim().startsWith('=')) return raw.trim().slice(1);
+      if (typeof raw === 'string' && raw.trim().startsWith('=')) return { src: raw.trim().slice(1), shift: 0 };
       if ((raw === '' || raw === null || raw === undefined) && col.kind === 'formula' && col.formula) {
-        return String(col.formula).trim().replace(/^=/, '');
+        return { src: String(col.formula).trim().replace(/^=/, ''), shift: r };
       }
       return null;
     }
@@ -480,7 +491,7 @@
         const formula = cellFormula(r, c);
         if (col.kind === 'check') result = { value: raw ? 1 : 0 };
         else if (formula !== null) {
-          let v = scalar(evaluate(formula, { get, row: r, scale, rows: rows.length, cols: columns.length }));
+          let v = scalar(evaluate(formula.src, { get, row: r, shift: formula.shift, scale, rows: rows.length, cols: columns.length }));
           if (col.kind === 'scaled' && isNum(v)) v *= factor;
           result = { value: v, formula: true };
         } else {

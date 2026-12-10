@@ -57,6 +57,14 @@ def test_excel_functions_and_operators():
     assert shown(words)[3] == ['2', '1']
 
 
+def test_a_column_formula_fills_down():
+    """Written for the first row, as in Excel: each row its own cells; $ keeps a row; a cell's own formula stays."""
+    filled = table([{'kind': 'number'}, {'kind': 'number'}, {'kind': 'formula', 'formula': '=SUM(A1:B1)'},
+                    {'kind': 'formula', 'formula': '=A1/$A$1'}, {'kind': 'formula', 'formula': '=SUM($A1:$B1)*2'}],
+                   [['3', '3', '', '', ''], ['3', '9', '', '', ''], ['6', '4', '=SUM(A1:B1)', '', '']])
+    assert [r[2:] for r in shown(filled)] == [['6', '1', '12'], ['12', '1', '24'], ['6', '2', '20']]
+
+
 def test_column_formulas_and_scaling():
     mix = table([{'kind': 'text'}, {'kind': 'number'}, {'kind': 'formula', 'formula': '=B*N'}],
                 [['Buffer', '2', ''], ['Water', '=20-SUM(B1:B1)', '']], {'label': 'Reactions', 'value': 3, 'base': 1})

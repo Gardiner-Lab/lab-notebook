@@ -2540,7 +2540,8 @@ const Blocks = {
       const corner = el('th', { class: 'row-num', title: 'Select the whole table, to copy it (Ctrl+C)',
         onclick: () => choose(0, 0, lastRow, n - 1) });
       const head = el('tr', {}, corner, block.columns.map((col, c) => el('th', { class: `kind-${col.kind}`, style: widthStyle(c) },
-        design ? this.columnEditor(block, c, () => { draw(); changed(); }, (key) => remember(null, `col:${c}:${key}`)) : [
+        // A column's formula or unit changed under ⚙ Columns: the cells are worked out again as it is typed.
+        design ? this.columnEditor(block, c, () => { draw(); changed(); }, (key) => { update(); remember(null, `col:${c}:${key}`); }) : [
           el('span', { class: 'col-letter', title: 'Select this column, to copy it (Ctrl+C)',
             onclick: (e) => { e.stopPropagation(); choose(0, c, lastRow, c); } }, Sheet.colName(c)),
           // The name is changed where it is, by clicking it; the rest of a column under ⚙ Columns.
@@ -2692,7 +2693,8 @@ const Blocks = {
         el('div', { class: 'sheet-scroll' }, table),
         design ? el('p', { class: 'hint' },
           'Formulas are written as in Excel and start with =: a cell is A1, a row\'s cells A1:D1, a range A1:C5, ',
-          'whole columns A:C. In a column\'s formula, a column alone (=B*C) means the same row. ',
+          'whole columns A:C. A column\'s formula is written for row 1 and fills down, as in Excel: =SUM(A1:C1) ',
+          'adds up each row\'s own cells, and $ keeps a reference fixed ($B$1). A column alone (=B*C) means the same row. ',
           'N is the number of reactions. Excel\'s functions work: SUM, AVERAGE, COUNT, STDEV, ROUND, IF, IFERROR, SUMIF and more. ',
           'A cell of its own starting with = overrides its column\'s formula. ◀ ▶ move a column; its formulas follow it.') : null,
         tools);

@@ -62,8 +62,9 @@ def _tokenize(src: str) -> List[dict]:
         pos = m.end()
         g = m.group
         if g(1) is not None:
-            a, b = (int(x) for x in g(1).replace('$', '').split(':'))
-            tokens.append({'t': 'rows', 'r1': a - 1, 'r2': b - 1})
+            a, b = g(1).split(':')
+            tokens.append({'t': 'rows', 'r1': int(a.replace('$', '')) - 1, 'r2': int(b.replace('$', '')) - 1,
+                           'abs1': a[0] == '$', 'abs2': b[0] == '$'})
         elif g(2) is not None:
             tokens.append({'t': 'num', 'v': float(g(2))})
         elif g(3) is not None:
@@ -78,9 +79,10 @@ def _tokenize(src: str) -> List[dict]:
                     tokens.append({'t': 'cols', 'c1': col_index(g(6)), 'c2': col_index(g(10))})
                 else:
                     tokens.append({'t': 'range', 'c1': col_index(g(6)), 'r1': int(g(8)) - 1,
-                                   'c2': col_index(g(10)), 'r2': int(g(12)) - 1})
+                                   'c2': col_index(g(10)), 'r2': int(g(12)) - 1,
+                                   'abs1': g(7) == '$', 'abs2': g(11) == '$'})
             elif g(8) is not None:
-                tokens.append({'t': 'ref', 'c': col_index(g(6)), 'r': int(g(8)) - 1})
+                tokens.append({'t': 'ref', 'c': col_index(g(6)), 'r': int(g(8)) - 1, 'abs1': g(7) == '$'})
             else:
                 tokens.append({'t': 'name', 'v': g(6).upper()})
         else:
@@ -386,7 +388,7 @@ ALIASES = {'AVG': 'AVERAGE', 'STDEV': 'STDEV.S', 'STDEVP': 'STDEV.P', 'VAR': 'VA
 
 
 def evaluate(src: str, get: Callable[[int, int], Any], row: Optional[int] = None, scale: float = 1.0,
-             rows: Optional[int] = None, cols: Optional[int] = None):
+             rows: Optional[int] = None, cols: Optional[int] = None, shift: int = 0):
     """One formula (without its "="), as sheet.js evaluate works it out."""
     tokens = _tokenize(src)
     i = 0
@@ -424,6 +426,10 @@ def evaluate(src: str, get: Callable[[int, int], Any], row: Optional[int] = None
         if c1 == c2 and row is not None and r1 <= row <= r2:
             out.here, out.has_here = out[row - r1], True
         return out
+
+    def at(r, absolute):
+        """A column's formula moves down with each row, as Excel fills down; $ keeps a row where it is."""
+        return r if absolute else r + shift
 
     def size(n):
         if n is None:
@@ -482,13 +488,15 @@ def evaluate(src: str, get: Callable[[int, int], Any], row: Optional[int] = None
         if t in ('num', 'str'):
             return tok['v']
         if t == 'ref':
-            return get(tok['r'], tok['c'])
+            return get(at(tok['r'], tok['abs1']), tok['c'])
         if t == 'range':
-            return block(min(tok['r1'], tok['r2']), max(tok['r1'], tok['r2']), min(tok['c1'], tok['c2']), max(tok['c1'], tok['c2']))
+            r1, r2 = at(tok['r1'], tok['abs1']), at(tok['r2'], tok['abs2'])
+            return block(min(r1, r2), max(r1, r2), min(tok['c1'], tok['c2']), max(tok['c1'], tok['c2']))
         if t == 'cols':
             return block(0, size(rows) - 1, min(tok['c1'], tok['c2']), max(tok['c1'], tok['c2']))
         if t == 'rows':
-            return block(min(tok['r1'], tok['r2']), max(tok['r1'], tok['r2']), 0, size(cols) - 1)
+            r1, r2 = at(tok['r1'], tok['abs1']), at(tok['r2'], tok['abs2'])
+            return block(min(r1, r2), max(r1, r2), 0, size(cols) - 1)
         if t == 'fn':
             if not take('('):
                 raise SheetError(f"{tok['v']} needs (")
@@ -637,10 +645,11 @@ def compute(table: dict) -> List[List[dict]]:
     def cell_formula(r, c):
         col = columns[c] or {}
         raw = raw_at(r, c)
+        # A cell's own formula stays as written; its column's moves down with each row (see sheet.js).
         if isinstance(raw, str) and raw.strip().startswith('='):
-            return raw.strip()[1:]
+            return raw.strip()[1:], 0
         if raw in ('', None) and col.get('kind') == 'formula' and col.get('formula'):
-            return re.sub(r'^=', '', str(col['formula']).strip())
+            return re.sub(r'^=', '', str(col['formula']).strip()), r
         return None
 
     def get(r, c):
@@ -662,7 +671,7 @@ def compute(table: dict) -> List[List[dict]]:
             if col.get('kind') == 'check':
                 result = {'value': 1.0 if raw else 0.0}
             elif formula is not None:
-                v = _scalar(evaluate(formula, get, row=r, scale=scale, rows=len(rows), cols=len(columns)))
+                v = _scalar(evaluate(formula[0], get, row=r, scale=scale, rows=len(rows), cols=len(columns), shift=formula[1]))
                 if col.get('kind') == 'scaled' and _is_num(v):
                     v *= factor
                 result = {'value': v, 'formula': True}

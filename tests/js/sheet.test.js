@@ -39,6 +39,13 @@ const words = table(['text', 'number'], [['pos', '1'], ['Pos 2', '2'], ['neg', '
 words.rows.push({ cells: ['=COUNTIF(A1:A3,"pos*")', '=SUMIF(A1:A3,"POS",B1:B3)'] });
 assert.deepStrictEqual(shown(words)[3], ['2', '1']);
 
+// A column's formula is written for its first row and fills down, as in Excel: each row adds up its
+// own cells, and a $ keeps a row where it is. A cell's own formula stays as written.
+const filled = table([{ kind: 'number' }, { kind: 'number' }, { kind: 'formula', formula: '=SUM(A1:B1)' },
+  { kind: 'formula', formula: '=A1/$A$1' }, { kind: 'formula', formula: '=SUM($A1:$B1)*2' }],
+[['3', '3', '', '', ''], ['3', '9', '', '', ''], ['6', '4', '=SUM(A1:B1)', '', '']]);
+assert.deepStrictEqual(shown(filled).map((r) => r.slice(2)), [['6', '1', '12'], ['12', '1', '24'], ['6', '2', '20']]);
+
 // A column moved: its cells go with it, and every formula still means the same cells.
 const moved = table([{ kind: 'number' }, { kind: 'number' }, { kind: 'text' }, { kind: 'formula', formula: '=A*B' }],
   [['2', '3', 'x', ''], ['=SUM(A1:B1)', '=SUM(A:B)+$B$1', '="A1"&C1', '=IF(TRUE,N,0)']], { value: 7, base: 1 });
