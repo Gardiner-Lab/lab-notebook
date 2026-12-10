@@ -16,8 +16,8 @@ Trellis Tools' digital lab notebook.
   - Every version is kept, and a protocol used on a day keeps the version that was used.
 - **A guide to start from.** "How to write a protocol (start here)", first in the library, shows
   every kind of table by example. Make a copy of it to start your own.
-- **Active tables.** Volumes scale with the number of reactions, cells can hold formulas (`=B*N`,
-  `=SUM(F1:F6)`), some cells are filled in on the day, and steps and rows can be ticked off. The
+- **Active tables.** Volumes scale with the number of reactions, cells can hold Excel formulas (`=B*N`,
+  `=SUM(F1:F6)`, `=IF(...)`), cells can be picked out and copied, a whole table copied to another page, columns moved, some cells are filled in on the day, and steps and rows can be ticked off. The
   server records who ticked each one and when.
 - **From MoClo.** The MoClo Golden Gate protocol is in the library from the start. Assemblies saved
   in the MoClo Library Tool can be put into a page as reaction tables, with each DNA's volume worked

@@ -5,6 +5,29 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.42.0] - 2026-12-10
+
+### Added
+- **Tables take Excel's formulas.** Written as in Excel or LibreOffice Calc: `=SUM(A1:D1)` adds up a
+  row's cells, `A:C` is whole columns and `2:3` whole rows, `$A$1` reads as A1, `"text"` goes in quotes,
+  `&` joins text and `5%` is 0.05. The functions are Excel's: SUM, PRODUCT, MIN, MAX, AVERAGE, MEDIAN,
+  COUNT, COUNTA, COUNTBLANK, COUNTIF, SUMIF, AVERAGEIF, SUMPRODUCT, STDEV (.S/.P), VAR (.S/.P), ROUND,
+  ROUNDUP, ROUNDDOWN, TRUNC, INT, MOD, ABS, SQRT, POWER, EXP, LN, LOG, LOG10, PI, IF, IFERROR, AND, OR,
+  NOT and CONCAT. IF and IFERROR work out only the branch taken, so `=IF(B1=0,0,A1/B1)` is 0, not an
+  error. ROUND rounds halves away from zero, as Excel does. A column's own formula can still name a
+  column alone (`=B*C`) for the same row. Exports work the formulas out the same way.
+- **Pick out cells and copy them.** Drag across cells, shift-click, click a column's letter for the
+  column, a row's number (new, at the left) for the row, or the corner for the whole table; Ctrl+C
+  copies what the cells show, ready for Excel, Word or another table. Delete empties them.
+- **Copy table** copies a whole table. Pasted into the text of another day or experiment, it comes back
+  as the same table, with its columns, units, formulas and scaling, and with nothing ticked; pasted
+  into Excel or Word, it is the cells it shows.
+- **Move a column** with ◀ ▶ under ⚙ Columns. Its cells go with it, and every formula in the table is
+  rewritten to mean the same cells. A ticked column keeps who ticked each row and when.
+
+### Changed
+- `-2^2` is 4 and `2^3^2` is 64, as in Excel. A comparison of text with text no longer fails.
+
 ## [0.41.0] - 2026-12-04
 
 ### Added

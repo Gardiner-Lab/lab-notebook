@@ -11,6 +11,48 @@ const shown = (t) => Sheet.compute(t).map((row) => row.map((c) => c.display));
 assert.deepStrictEqual(shown(table(['number', 'number'], [['2', '=A1*3'], ['0.5', '=SUM(A1:A2)+ROUND(1.236,2)']])),
   [['2', '6'], ['0.5', '3.74']]);
 
+// Excel's references: A:C whole columns, 2:2 a whole row, $ ignored; a row summed with A1:C1.
+const four = (f) => shown(table(['number', 'number', 'number', 'text'], [['1', '2', '3', f], ['4', '5', '6', 'x']]))[0][3];
+assert.strictEqual(four('=SUM(A:C)'), '21');
+assert.strictEqual(four('=SUM(A1:C1)'), '6');
+assert.strictEqual(four('=SUM($A$1:$C$1)'), '6');
+assert.strictEqual(four('=SUM(2:2)'), '15');
+assert.strictEqual(four('=SUM(A:D)'), '#CYCLE');
+assert.strictEqual(four('=A:A*10'), '10');            // one column where one value is wanted: this row's
+assert.ok(four('=A1:B1*2').startsWith('#'));
+assert.ok(four('=SUM(A1:B)').startsWith('#'));
+// Excel's functions and operators.
+const cases = {
+  '=-2^2': '4', '=2^3^2': '64', '=50%*4': '2', '=ROUND(2.5,0)': '3', '=ROUND(-2.5,0)': '-3', '=ROUND(1.005,2)': '1.01',
+  '=ROUNDUP(1.21,1)': '1.3', '=ROUNDDOWN(-1.29,1)': '-1.2', '=INT(-1.5)': '-2', '=TRUNC(-1.5)': '-1', '=MOD(-3,2)': '1',
+  '=SQRT(16)': '4', '=POWER(2,10)': '1024', '=LOG10(1000)': '3', '=LOG(8,2)': '3', '=ROUND(PI(),2)': '3.14',
+  '=COUNT(A1:C2)': '6', '=COUNTA(A1:C2,D2)': '7', '=COUNTBLANK(A1:C2)': '0', '=MEDIAN(A1:C2)': '3.5', '=PRODUCT(A1:C1)': '6',
+  '=STDEV(A1:C2)': '1.87', '=STDEV.P(A1:C2)': '1.71', '=VAR(A1:C1)': '1',
+  '=COUNTIF(A1:C2,">3")': '3', '=SUMIF(A1:C2,"<=2")': '3', '=SUMIF(A1:A2,4,B1:B2)': '5', '=AVERAGEIF(A:C,"&lt;&gt;5")': '3.2',
+  '=SUMPRODUCT(A1:C1,A2:C2)': '32', '=IF(A1>0,"yes","no")': 'yes', '=IF(A1="","empty","full")': 'full',
+  '=IF(A1=0,0,10/0)': '#DIV/0', '=IF(A1=1,7,10/0)': '7', '=IFERROR(10/0,"none")': 'none', '=IFERROR(B1*2,0)': '4',
+  '=AND(A1>0,B1>0)': '1', '=OR(A1>5,B1>5)': '0', '=NOT(0)': '1', '="Tube "&A1': 'Tube 1', '=CONCATENATE("a",B1,"b")': 'a2b',
+  '=COUNTIF(A1:C1,"&lt;&gt;2")': '2', '=AVG(A1:C1)': '2', '=nosuch(1)': '#no function NOSUCH',
+};
+for (const [f, want] of Object.entries(cases)) assert.strictEqual(four(f), want, f);
+const words = table(['text', 'number'], [['pos', '1'], ['Pos 2', '2'], ['neg', '4']]);
+words.rows.push({ cells: ['=COUNTIF(A1:A3,"pos*")', '=SUMIF(A1:A3,"POS",B1:B3)'] });
+assert.deepStrictEqual(shown(words)[3], ['2', '1']);
+
+// A column moved: its cells go with it, and every formula still means the same cells.
+const moved = table([{ kind: 'number' }, { kind: 'number' }, { kind: 'text' }, { kind: 'formula', formula: '=A*B' }],
+  [['2', '3', 'x', ''], ['=SUM(A1:B1)', '=SUM(A:B)+$B$1', '="A1"&C1', '=IF(TRUE,N,0)']], { value: 7, base: 1 });
+const before = shown(moved);
+assert.ok(Sheet.moveColumn(moved, 0, 2));               // A to the third place: B, C, A, D
+assert.deepStrictEqual(moved.columns.map((c) => c.kind), ['number', 'text', 'number', 'formula']);
+assert.strictEqual(moved.columns[3].formula, '=C*A');
+assert.deepStrictEqual(moved.rows[1].cells.slice(0, 3), ['=SUM(A:A, C:C)+$A$1', '="A1"&B1', '=SUM(A1, C1)']);
+const after = shown(moved);
+assert.deepStrictEqual(after.map((r) => [r[2], r[0], r[1], r[3]]), before);
+assert.strictEqual(Sheet.moveInFormula('<b>=SUM(A1:B1)</b>', (c) => [1, 0][c], 2), '<b>=SUM(A1:B1)</b>');
+assert.strictEqual(Sheet.moveInFormula('=LOG10(A1)+A1', (c) => [1, 0][c], 2), '=LOG10(B1)+B1');
+assert.ok(!Sheet.moveColumn(moved, 1, 1));
+
 // A column formula names columns alone, meaning the same row; N is the scale.
 const mix = table([{ kind: 'text' }, { kind: 'number' }, { kind: 'formula', formula: '=B*N' }],
   [['Buffer', '2', ''], ['Water', '=20-SUM(B1:B1)', '']], { label: 'Reactions', value: 3, base: 1 });

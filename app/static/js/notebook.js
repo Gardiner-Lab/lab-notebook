@@ -1231,6 +1231,9 @@ const Blocks = {
     area.addEventListener('paste', (e) => {
       e.preventDefault();
       // First: Excel copies a picture of the cells too, which is not what is meant.
+      // A table copied from a notebook comes back as that table, columns, formulas and all.
+      const whole = Clip.copiedTable(e.clipboardData.getData('text/html'), (v) => this.richFromHtml(v, { inline: true }) || '');
+      if (whole) { App.pasteTable(block, area, null, whole); return; }
       const grid = Clip.grid(e.clipboardData);
       if (grid && (grid.length > 1 || grid[0].length > 1)) { App.pasteTable(block, area, grid); return; }
       const files = [...(e.clipboardData.files || [])];
@@ -2291,7 +2294,7 @@ const Blocks = {
         const w = Math.max(44, Math.round(was + (m.clientX - from)));
         block.columns[c].width = w;
         setWidth(th, w);
-        for (const tr of tbl.querySelectorAll('tbody tr')) setWidth(tr.children[c], w);
+        for (const tr of tbl.querySelectorAll('tbody tr')) setWidth(tr.children[c + 1], w);   // after the row's number
       };
       const done = () => {
         grip.removeEventListener('pointermove', move);
@@ -2373,9 +2376,15 @@ const Blocks = {
       TableHistory.last = hist;
       const was = JSON.parse(entry.state);
       // A tick still there keeps who ticked it and when.
+      // A column may have moved since: a tick with no stamp where it is takes one its row had elsewhere.
       const stamped = new Map();
       for (const row of block.rows) row.cells.forEach((v, c) => { if (v && v.by) stamped.set(`${row.id}|${c}`, v); });
-      for (const row of was.rows) row.cells.forEach((v, c) => { if (v && stamped.has(`${row.id}|${c}`)) row.cells[c] = stamped.get(`${row.id}|${c}`); });
+      for (const row of was.rows) {
+        const left = [...stamped.entries()].filter(([key]) => key.startsWith(`${row.id}|`));
+        const use = (key) => { const k = left.findIndex(([x]) => x === key); return k < 0 ? null : left.splice(k, 1)[0][1]; };
+        row.cells.forEach((v, c) => { if (v) { const s = use(`${row.id}|${c}`); if (s) row.cells[c] = s; } });
+        row.cells.forEach((v, c) => { if (v && !v.by && left.length) row.cells[c] = left.shift()[1]; });
+      }
       block.columns = was.columns;
       block.rows = was.rows;
       block.scale = was.scale;
@@ -2414,12 +2423,126 @@ const Blocks = {
     }
     const changed = (where = null, key = null) => { update(); remember(where, key); ctx.changed(); };
 
+    // Cells picked out, to copy (Ctrl+C) or empty (Delete): dragged across, shift-clicked, a column by its
+    // letter, a row by its number, the whole table by the corner. The table takes the focus meanwhile, so
+    // what is typed then goes to it and not into a cell.
+    let pick = null;                  // {r1, c1, r2, c2} as chosen, either way round
+    let anchor = null;                // where a drag or a shift-click starts
+    let dragging = false;
+    wrap.tabIndex = -1;
+    const picked = () => pick && { r1: Math.min(pick.r1, pick.r2), r2: Math.max(pick.r1, pick.r2),
+      c1: Math.min(pick.c1, pick.c2), c2: Math.max(pick.c1, pick.c2) };
+    const paint = () => {
+      const b = picked();
+      wrap.classList.toggle('picking', !!b);
+      for (const td of wrap.querySelectorAll('td[data-r]')) {
+        const r = +td.dataset.r;
+        const c = +td.dataset.c;
+        td.classList.toggle('picked', !!b && r >= b.r1 && r <= b.r2 && c >= b.c1 && c <= b.c2);
+      }
+    };
+    const choose = (r1, c1, r2, c2) => {
+      if (!block.rows.length || !block.columns.length) return;
+      pick = { r1, c1, r2, c2 };
+      wrap.focus({ preventScroll: true });      // out of the cell being typed in
+      window.getSelection()?.removeAllRanges();
+      paint();
+    };
+    const unpick = () => { if (pick) { pick = null; paint(); } };
+    const cellAt = (x, y) => {
+      const td = document.elementFromPoint(x, y)?.closest('td[data-r]');
+      return td && wrap.contains(td) ? td : null;
+    };
+    wrap.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      const td = e.target.closest('td[data-r]');
+      if (!td || !wrap.contains(td) || e.target.closest('a, button')) return;
+      const r = +td.dataset.r;
+      const c = +td.dataset.c;
+      if (e.shiftKey && anchor) { e.preventDefault(); choose(anchor.r, anchor.c, r, c); return; }
+      unpick();
+      anchor = { r, c };
+      dragging = true;
+    });
+    wrap.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      if (!(e.buttons & 1)) { dragging = false; return; }
+      const td = cellAt(e.clientX, e.clientY);
+      if (!td) return;
+      const r = +td.dataset.r;
+      const c = +td.dataset.c;
+      if (!pick && r === anchor.r && c === anchor.c) return;   // still choosing words within one cell
+      if (pick && pick.r2 === r && pick.c2 === c) return;
+      choose(anchor.r, anchor.c, r, c);
+    });
+    wrap.addEventListener('pointerup', () => { dragging = false; });
+    wrap.addEventListener('focusout', (e) => { if (!wrap.contains(e.relatedTarget)) unpick(); });
+    // What is picked, as the table shows it: answers, not formulas; a tick as ✓. With names, the
+    // columns' names first.
+    const shownGrid = (b, names = false) => {
+      const computed = Sheet.compute(block);
+      const cols = block.columns.slice(b.c1, b.c2 + 1);
+      const grid = names ? [cols.map((col) => Sheet.plain(col.name || '').trim())] : [];
+      for (let r = b.r1; r <= b.r2; r++) {
+        grid.push(cols.map((col, k) => (col.kind === 'check'
+          ? (block.rows[r].cells[b.c1 + k] ? '✓' : '')
+          : String(computed[r][b.c1 + k].display ?? ''))));
+      }
+      return grid;
+    };
+    wrap.addEventListener('copy', (e) => {
+      const b = picked();
+      if (!b || document.activeElement !== wrap) return;
+      e.preventDefault();
+      const grid = shownGrid(b);
+      e.clipboardData.setData('text/plain', Clip.tsvOf(grid));
+      e.clipboardData.setData('text/html', Clip.tableHtml(grid));
+      const n = (b.r2 - b.r1 + 1) * (b.c2 - b.c1 + 1);
+      toast(`Copied ${n} cell${n === 1 ? '' : 's'}.`, 'success', 1500);
+    });
+    wrap.addEventListener('keydown', (e) => {
+      const b = picked();
+      if (!b || e.target !== wrap) return;
+      if (e.key === 'Escape') { e.preventDefault(); unpick(); return; }
+      if (ctx.editable && (e.key === 'Delete' || e.key === 'Backspace')) {
+        e.preventDefault();
+        for (let r = b.r1; r <= b.r2; r++) {
+          for (let c = b.c1; c <= b.c2; c++) block.rows[r].cells[c] = block.columns[c].kind === 'check' ? null : '';
+        }
+        const keep = pick;
+        draw(); changed();
+        choose(keep.r1, keep.c1, keep.r2, keep.c2);
+      }
+    });
+    // The whole table, to paste into another day or experiment (it comes back as this table, formulas
+    // and all, nothing ticked) or into Word or Excel (as the cells it shows).
+    const copyTable = () => {
+      const grid = shownGrid({ r1: 0, r2: block.rows.length - 1, c1: 0, c2: block.columns.length - 1 }, true);
+      const whole = { title: block.title || '', scale: block.scale || null, columns: block.columns, rows: block.rows };
+      const put = (e) => {
+        e.preventDefault();
+        e.clipboardData.setData('text/plain', Clip.tsvOf(grid));
+        e.clipboardData.setData('text/html', Clip.tableHtml(grid, whole, { names: true }));
+      };
+      // The browser lets a page write the clipboard during a copy, so a click raises one.
+      document.addEventListener('copy', put, { once: true });
+      const ok = document.execCommand('copy');
+      document.removeEventListener('copy', put);
+      toast(ok ? 'Table copied. Paste it into another page\'s text to add it there, or into Word or Excel.'
+        : 'Could not copy the table: the browser did not allow it.', ok ? 'success' : 'error', ok ? 4000 : 6000);
+    };
+
     const draw = () => {
       cells.length = 0;
+      pick = null;
       const n = block.columns.length;
-      const head = el('tr', {}, block.columns.map((col, c) => el('th', { class: `kind-${col.kind}`, style: widthStyle(c) },
+      const lastRow = block.rows.length - 1;
+      const corner = el('th', { class: 'row-num', title: 'Select the whole table, to copy it (Ctrl+C)',
+        onclick: () => choose(0, 0, lastRow, n - 1) });
+      const head = el('tr', {}, corner, block.columns.map((col, c) => el('th', { class: `kind-${col.kind}`, style: widthStyle(c) },
         design ? this.columnEditor(block, c, () => { draw(); changed(); }, (key) => remember(null, `col:${c}:${key}`)) : [
-          el('span', { class: 'col-letter' }, Sheet.colName(c)),
+          el('span', { class: 'col-letter', title: 'Select this column, to copy it (Ctrl+C)',
+            onclick: (e) => { e.stopPropagation(); choose(0, c, lastRow, c); } }, Sheet.colName(c)),
           // The name is changed where it is, by clicking it; the rest of a column under ⚙ Columns.
           // It takes the same formatting as a cell does — bold, underlined, a marker — so a heading
           // can read UV-A with the A underlined.
@@ -2436,7 +2559,8 @@ const Blocks = {
           col.kind === 'formula' && col.formula ? el('div', { class: 'col-formula', text: col.formula }) : null,
           col.kind === 'fill' ? el('div', { class: 'col-formula' }, 'fill in') : null,
         ])), ctx.editable ? el('th', { class: 'row-tools' }) : null);
-      const rows = block.rows.map((row, r) => el('tr', {}, block.columns.map((col, c) => {
+      const rows = block.rows.map((row, r) => el('tr', {}, el('td', { class: 'row-num', title: 'Select this row, to copy it (Ctrl+C)',
+        onclick: () => choose(r, 0, r, n - 1) }, String(r + 1)), block.columns.map((col, c) => {
         if (col.kind === 'check') {
           const value = row.cells[c];
           const box = el('input', {
@@ -2454,7 +2578,7 @@ const Blocks = {
           // itself ticks it as before (box.click() comes back through here as the box, and stops).
           box.setAttribute('aria-label', `${plainName(col.name) || 'Tick'}, row ${r + 1}`);
           return el('td', {
-            class: 'cell-check', style: widthStyle(c),
+            class: 'cell-check', style: widthStyle(c), 'data-r': r, 'data-c': c,
             onclick: (e) => {
               if (e.target === box || box.disabled) return;
               if (!getSelection().isCollapsed) return;      // selecting who ticked it, not ticking
@@ -2522,7 +2646,7 @@ const Blocks = {
         } }) : null;
         cells.push({ input, r, c, view });
         if (block.columns[c] && block.columns[c].width) input.classList.add('sized');
-        return el('td', { class: linkable ? 'cell-linkable' : null, style: widthStyle(c) }, input, view);
+        return el('td', { class: linkable ? 'cell-linkable' : null, style: widthStyle(c), 'data-r': r, 'data-c': c }, input, view);
       }), ctx.editable ? el('td', { class: 'row-tools' }, el('button', {
         class: 'icon-btn faint', title: 'Remove this row',
         onclick: () => { block.rows.splice(r, 1); draw(); changed(); },
@@ -2536,7 +2660,9 @@ const Blocks = {
             oninput: (e) => { block.scale.value = Number(e.target.value) || 0; changed(null, 'scale'); },
           }), design ? el('span', { class: 'hint' }, ' (N in formulas)') : null)
         : null;
-      const tools = ctx.editable ? el('div', { class: 'table-tools' },
+      const copyButton = el('button', { class: 'btn btn-secondary btn-sm', onclick: copyTable,
+        title: 'Copy the whole table, to paste into another day or experiment, or into Word or Excel' }, 'Copy table');
+      const tools = !ctx.editable ? el('div', { class: 'table-tools' }, copyButton) : el('div', { class: 'table-tools' },
         el('button', { class: 'btn btn-secondary btn-sm', onclick: () => {
           block.rows.push({ id: newId(), cells: block.columns.map((col) => (col.kind === 'check' ? null : '')) });
           draw(); changed();
@@ -2553,7 +2679,8 @@ const Blocks = {
         el('button', { class: `btn btn-sm ${design ? 'btn-primary' : 'btn-secondary'}`,
           title: 'Change the columns: their names, kinds, units and formulas',
           onclick: () => { design = !design; block._design = design; draw(); } }, design ? 'Done' : [glyph('gear'), ' Columns']),
-      ) : null;
+        copyButton,
+      );
 
       put(wrap, 
         el('div', { class: 'table-head' },
@@ -2564,11 +2691,13 @@ const Blocks = {
           scale),
         el('div', { class: 'sheet-scroll' }, table),
         design ? el('p', { class: 'hint' },
-          'Formulas start with =. Name a column alone (=B*C) for the same row, a cell as A1, a range as A1:A5; ',
-          'N is the number of reactions. SUM, MIN, MAX, AVERAGE, ROUND, ABS and IF work. ',
-          'A cell of its own starting with = overrides its column\'s formula.') : null,
+          'Formulas are written as in Excel and start with =: a cell is A1, a row\'s cells A1:D1, a range A1:C5, ',
+          'whole columns A:C. In a column\'s formula, a column alone (=B*C) means the same row. ',
+          'N is the number of reactions. Excel\'s functions work: SUM, AVERAGE, COUNT, STDEV, ROUND, IF, IFERROR, SUMIF and more. ',
+          'A cell of its own starting with = overrides its column\'s formula. ◀ ▶ move a column; its formulas follow it.') : null,
         tools);
       update();
+      paint();
     };
     draw();
     return wrap;
@@ -2610,11 +2739,17 @@ const Blocks = {
       el('input', { type: 'text', value: col.unit, placeholder: 'Unit', class: 'unit', oninput: set('unit') }),
       col.kind === 'formula' ? el('input', { type: 'text', value: col.formula, placeholder: '=B*N', class: 'formula',
         oninput: (e) => { col.formula = e.target.value; edited('formula'); App.changed(); } }) : null,
-      el('button', { class: 'icon-btn faint', title: 'Remove this column', onclick: () => {
-        block.columns.splice(c, 1);
-        for (const row of block.rows) row.cells.splice(c, 1);
-        redraw();
-      } }, '✕'));
+      el('div', { class: 'col-actions' },
+        // Moved one place at a time; the formulas are rewritten to keep meaning the same cells.
+        el('button', { class: 'icon-btn faint', title: 'Move this column left', disabled: c === 0,
+          onclick: () => { if (Sheet.moveColumn(block, c, c - 1)) redraw(); } }, '◀'),
+        el('button', { class: 'icon-btn faint', title: 'Move this column right', disabled: c === block.columns.length - 1,
+          onclick: () => { if (Sheet.moveColumn(block, c, c + 1)) redraw(); } }, '▶'),
+        el('button', { class: 'icon-btn faint', title: 'Remove this column', onclick: () => {
+          block.columns.splice(c, 1);
+          for (const row of block.rows) row.cells.splice(c, 1);
+          redraw();
+        } }, '✕')));
   },
 };
 
@@ -3518,7 +3653,7 @@ const App = {
    * A table pasted into text: the text splits where it was pasted, into what came before it, the table,
    * and what came after. Text that was empty is replaced by the table.
    */
-  pasteTable(block, area, grid) {
+  pasteTable(block, area, grid, whole = null) {
     const sel = window.getSelection();
     const after = document.createElement('div');
     if (sel.rangeCount && area.contains(sel.getRangeAt(0).startContainer)) {
@@ -3531,7 +3666,9 @@ const App = {
     }
     const empty = (html) => !html.replace(/<(?!img)[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim();
     block.html = Blocks.storable(area);
-    const table = Clip.table(grid);
+    const table = whole || Clip.table(grid);
+    const cut = whole ? whole.cut : grid.cut;
+    delete table.cut;
     const rest = Blocks.storable(after);
     const place = (list) => {
       const i = list.indexOf(block);
@@ -3548,8 +3685,8 @@ const App = {
     this.changed();
     blocks.querySelector(`[data-block="${table.id}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     toast(`Pasted as a table: ${table.rows.length} row${table.rows.length === 1 ? '' : 's'}, ${table.columns.length} column${table.columns.length === 1 ? '' : 's'}.`
-      + (grid.cut ? ` A table holds at most ${Clip.MAX_ROWS} rows and ${Clip.MAX_COLUMNS} columns: the rest was left out.` : ''),
-    grid.cut ? 'error' : 'success', grid.cut ? 7000 : 3500);
+      + (cut ? ` A table holds at most ${Clip.MAX_ROWS} rows and ${Clip.MAX_COLUMNS} columns: the rest was left out.` : ''),
+    cut ? 'error' : 'success', cut ? 7000 : 3500);
   },
 
   /** A photo numbered from the text: a numbered photo in its place (just after its text), else at the end. */

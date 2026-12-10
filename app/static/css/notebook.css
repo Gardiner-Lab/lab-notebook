@@ -247,7 +247,18 @@ div.step-text:empty::before { content: attr(data-placeholder); color: var(--mute
 .sheet .cell-check input[type=checkbox]:disabled { cursor: default; }
 .sheet .row-tools { width: 1.8rem; text-align: center; background: none; border-color: transparent; }
 .table-tools { display: flex; gap: .4rem; flex-wrap: wrap; }
+/* Row numbers, and cells picked out to copy: dragged across, or a column by its letter, a row by its number. */
+.sheet .row-num { width: 2rem; min-width: 2rem; padding: .3rem .2rem; text-align: center; color: var(--muted);
+  font-size: .75rem; font-weight: 400; background: var(--hover); cursor: pointer; user-select: none; }
+.sheet th.row-num { cursor: cell; }
+.sheet .row-num:hover, .sheet th .col-letter:hover { color: var(--primary); }
+.sheet th .col-letter { cursor: pointer; }
+.table-block:focus { outline: none; }
+.table-block.picking .sheet { user-select: none; }
+.sheet td.picked { background: color-mix(in srgb, var(--primary) 16%, transparent); }
+.sheet td.picked .cell { background: transparent; }
 .col-editor { display: flex; flex-direction: column; gap: .2rem; min-width: 8rem; }
+.col-editor .col-actions { display: flex; justify-content: flex-end; gap: .1rem; }
 .col-editor input, .col-editor select { font: inherit; font-size: .8rem; font-weight: 400; padding: .15rem .3rem; border: 1px solid var(--border); border-radius: .25rem; }
 .col-editor .formula { font-family: ui-monospace, monospace; }
 

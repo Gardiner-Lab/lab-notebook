@@ -72,4 +72,27 @@ assert.strictEqual(risky.rows[1].cells[0], '&#60;b&#62;bold&#60;/b&#62;');
 // The column is still read as text or numbers from what was copied, not from the escaping.
 assert.deepStrictEqual(Clip.table([['n'], ['1'], ['2']]).columns[0].kind, 'number');
 
+// Cells copied out: tab-separated for spreadsheets, a cell with a tab, a line break or a quote in quotes,
+// which the paste side reads back the same.
+const out = [['Name', 'Vol (µL)'], ['a\tb', 'say "hi"'], ['x', '2']];
+assert.strictEqual(Clip.tsvOf(out), 'Name\tVol (µL)\r\n"a\tb"\t"say ""hi"""\r\nx\t2');
+assert.deepStrictEqual(Clip.tsv(Clip.tsvOf(out)), out);
+// A whole table copied goes with its columns and formulas, and comes back as a new table, nothing ticked.
+const whole = { id: 'b1', type: 'table', title: 'PCR', scale: { label: 'Reactions', value: 4, base: 1 },
+  columns: [{ name: 'Reagent', kind: 'text' }, { name: 'Vol', kind: 'scaled', unit: 'µL' },
+    { name: 'Total', kind: 'formula', formula: '=B*N' }, { name: 'Added', kind: 'check' }, { name: 'x', kind: 'evil' }],
+  rows: [{ id: 'r1', cells: ['Buffer <b>x</b>', '2', '', { by: 'ana', at: 'then' }, 7] }] };
+const html = Clip.tableHtml([['Reagent', 'Vol'], ['Buffer x', '8']], whole, { names: true });
+assert.ok(html.startsWith('<table data-notebook-table="') && html.includes('<th>Reagent</th>') && html.includes('<td>8</td>'));
+const back = Clip.copiedTable(`<html><body><!--StartFragment-->${html}<!--EndFragment--></body></html>`, (v) => v);
+assert.notStrictEqual(back.id, 'b1');
+assert.notStrictEqual(back.rows[0].id, 'r1');
+assert.deepStrictEqual(back.columns.map((c) => c.kind), ['text', 'scaled', 'formula', 'check', 'text']);
+assert.strictEqual(back.columns[2].formula, '=B*N');
+assert.deepStrictEqual(back.scale, { label: 'Reactions', value: 4, base: 1 });
+assert.deepStrictEqual(back.rows[0].cells, ['Buffer <b>x</b>', '2', '', null, '7']);
+assert.strictEqual(Clip.copiedTable(html).rows[0].cells[0], 'Buffer &#60;b&#62;x&#60;/b&#62;', 'markup is made safe by default');
+assert.strictEqual(Clip.copiedTable('<table><tr><td>1</td></tr></table>'), null);
+assert.strictEqual(Clip.copiedTable('<table data-notebook-table="%7Bnot json"></table>'), null);
+
 console.log('clip: all passed');

@@ -160,3 +160,23 @@ def test_a_day_with_a_booking_is_kept_as_the_notebook_would_only_make_it_again(a
     # Cancelled in Booking, it goes like any other.
     booking_db['run']("UPDATE bookings SET status = 'cancelled' WHERE id = 'b1'")
     assert ana.delete(f"/api/notes/{day['id']}").status_code == 200
+
+
+def test_a_moved_table_column_keeps_its_ticks(as_user):
+    """A tick is found by its column's place; moved, it keeps who ticked it, and a stamp cannot be made up."""
+    ana, bob = as_user('ana'), as_user('ana')
+    table = {'id': 't1', 'type': 'table', 'title': 'Mix', 'scale': None,
+             'columns': [{'name': 'Reagent', 'kind': 'text'}, {'name': 'Added', 'kind': 'check'}],
+             'rows': [{'id': 'r1', 'cells': ['Buffer', True]}, {'id': 'r2', 'cells': ['Water', False]}]}
+    page = _page(ana, _me(ana)['notebook'], 'Run', [table])
+    tick = page['content'][0]['rows'][0]['cells'][1]
+    assert tick['by'] == 'ana'
+
+    moved = {**page['content'][0], 'columns': page['content'][0]['columns'][::-1],
+             'rows': [{'id': row['id'], 'cells': row['cells'][::-1]} for row in page['content'][0]['rows']]}
+    # Water's row claims a stamp it never had: it is stamped anew.
+    moved['rows'][1]['cells'][0] = {'by': 'someone-else', 'at': '1999-01-01'}
+    saved = bob.put(f"/api/notes/{page['id']}", json={'content': [moved], 'base_version': page['version']}).get_json()['note']
+    rows = saved['content'][0]['rows']
+    assert rows[0]['cells'][0] == {'by': 'ana', 'at': tick['at']}, 'the tick went with its column'
+    assert rows[1]['cells'][0]['by'] == 'ana' and rows[1]['cells'][0]['at'] != '1999-01-01'

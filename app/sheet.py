@@ -41,8 +41,13 @@ def col_name(index: int) -> str:
     return s
 
 
-_TOKEN = re.compile(r'(\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|\.\d+)|([A-Za-z]+)(\d+)?(?::([A-Za-z]+)(\d+))?'
-                    r'|(<=|>=|<>|[-+*/^(),;<>=])')
+# One piece of a formula, as sheet.js reads it: whole rows (2:3), a number, "text", a function's name
+# (followed by "(", and may have a dot, as STDEV.S), a cell, column or range (A1, B, A1:C3, A:C), or an
+# operator. A $ (an absolute reference, as Excel writes them) makes no difference.
+_TOKEN = re.compile(r'(\$?\d+:\$?\d+)|(\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|\.\d+)|"((?:[^"]|"")*)"'
+                    r'|([A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z0-9]+)+|[A-Za-z][A-Za-z0-9]*(?=\s*\())'
+                    r'|(\$?)([A-Za-z]+)(\$?)(\d+)?(?::(\$?)([A-Za-z]+)(\$?)(\d+)?)?'
+                    r'|(<=|>=|<>|[-+*/^(),;<>=&%])')
 
 
 def _tokenize(src: str) -> List[dict]:
@@ -55,42 +60,87 @@ def _tokenize(src: str) -> List[dict]:
         if not m:
             raise SheetError(f'cannot read "{src[pos:].strip()}"')
         pos = m.end()
-        if m.group(1) is not None:
-            tokens.append({'t': 'num', 'v': float(m.group(1))})
-        elif m.group(2) is not None:
-            if m.group(4) is not None:
-                tokens.append({'t': 'range', 'c1': col_index(m.group(2)), 'r1': int(m.group(3) or 0) - 1,
-                               'c2': col_index(m.group(4)), 'r2': int(m.group(5)) - 1})
-            elif m.group(3) is not None:
-                tokens.append({'t': 'ref', 'c': col_index(m.group(2)), 'r': int(m.group(3)) - 1})
+        g = m.group
+        if g(1) is not None:
+            a, b = (int(x) for x in g(1).replace('$', '').split(':'))
+            tokens.append({'t': 'rows', 'r1': a - 1, 'r2': b - 1})
+        elif g(2) is not None:
+            tokens.append({'t': 'num', 'v': float(g(2))})
+        elif g(3) is not None:
+            tokens.append({'t': 'str', 'v': g(3).replace('""', '"')})
+        elif g(4) is not None:
+            tokens.append({'t': 'fn', 'v': g(4).upper()})
+        elif g(6) is not None:
+            if g(10) is not None:
+                if (g(8) is None) != (g(12) is None):
+                    raise SheetError(f'{g(0)}: give both ends a row number, or neither')
+                if g(8) is None:
+                    tokens.append({'t': 'cols', 'c1': col_index(g(6)), 'c2': col_index(g(10))})
+                else:
+                    tokens.append({'t': 'range', 'c1': col_index(g(6)), 'r1': int(g(8)) - 1,
+                                   'c2': col_index(g(10)), 'r2': int(g(12)) - 1})
+            elif g(8) is not None:
+                tokens.append({'t': 'ref', 'c': col_index(g(6)), 'r': int(g(8)) - 1})
             else:
-                tokens.append({'t': 'name', 'v': m.group(2).upper()})
+                tokens.append({'t': 'name', 'v': g(6).upper()})
         else:
-            tokens.append({'t': 'op', 'v': ',' if m.group(6) == ';' else m.group(6)})
+            tokens.append({'t': 'op', 'v': ',' if g(13) == ';' else g(13)})
     return tokens
+
+
+class _Range(list):
+    """The cells of a range; `here` the one in the row being worked out, for a range of one column."""
+    here: Any = None
+    has_here = False
 
 
 def _is_num(v: Any) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
 
+def _scalar(v):
+    """One value where one is wanted: a range of one column is its cell in this row, as in Excel."""
+    if not isinstance(v, list):
+        return v
+    if getattr(v, 'has_here', False):
+        return v.here
+    raise SheetError('a range needs a function, e.g. SUM')
+
+
 def _truthy(v: Any) -> bool:
-    """JavaScript's idea of true: not 0, not '', not empty."""
-    if v is None or v is PENDING:
-        return v is PENDING
-    if isinstance(v, (int, float)):
-        return v != 0 and not math.isnan(v)
-    if isinstance(v, str):
-        return v != ''
+    """True as IF reads a condition: not 0, not empty."""
+    if v is None or v == '' or (isinstance(v, (int, float)) and not isinstance(v, bool) and (v == 0 or math.isnan(v))):
+        return False
     return True
 
 
 def _arith(a, b, f):
+    a, b = _scalar(a), _scalar(b)
     if a is PENDING or b is PENDING or a is None or b is None:
         return PENDING
     if not _is_num(a) or not _is_num(b):
         raise SheetError('not a number')
     return f(a, b)
+
+
+def _compare(a, b, op):
+    """Compared as Excel compares: numbers as numbers, text without regard to case, a number before text."""
+    a, b = _scalar(a), _scalar(b)
+    if a is PENDING or b is PENDING:
+        return PENDING
+    if a is None:
+        a = '' if isinstance(b, str) else 0.0
+    if b is None:
+        b = '' if isinstance(a, str) else 0.0
+    if _is_num(a) and _is_num(b):
+        d = 0 if a == b else (-1 if a < b else 1)
+    elif isinstance(a, str) and isinstance(b, str):
+        x, y = a.lower(), b.lower()
+        d = 0 if x == y else (-1 if x < y else 1)
+    else:
+        d = -1 if _is_num(a) else 1
+    ok = {'<': d < 0, '>': d > 0, '<=': d <= 0, '>=': d >= 0, '=': d == 0, '<>': d != 0}[op]
+    return 1.0 if ok else 0.0
 
 
 def _pow(a: float, b: float) -> float:
@@ -105,7 +155,10 @@ def _pow(a: float, b: float) -> float:
 def _flat(args):
     out = []
     for a in args:
-        out.extend(a if isinstance(a, list) else [a])
+        if isinstance(a, list):
+            out.extend(_flat(a))
+        else:
+            out.append(a)
     return out
 
 
@@ -119,60 +172,222 @@ def _numbers(args):
     return xs
 
 
-def _sum(args):
-    xs = _numbers(args)
-    return PENDING if xs is None else float(sum(xs))
-
-
-def _extreme(pick):
+def _over(f, none=PENDING):
     def run(args):
         xs = _numbers(args)
-        return PENDING if not xs else pick(xs)
+        if xs is None:
+            return PENDING
+        return f(xs) if xs else none
     return run
 
 
-def _average(args):
-    xs = _numbers(args)
-    return PENDING if not xs else sum(xs) / len(xs)
+def _total(xs):
+    s = 0.0
+    for x in xs:
+        s += x
+    return s
 
 
-def _js_round(x: float) -> float:
-    """Math.round: halves go up."""
-    return float(math.floor(x + 0.5))
+def _spread(xs, sample):
+    n = len(xs) - (1 if sample else 0)
+    if n <= 0:
+        raise SheetError('#DIV/0')
+    mean = _total(xs) / len(xs)
+    return _total([(x - mean) ** 2 for x in xs]) / n
 
 
-def _round(args):
-    x = args[0] if args else None
-    d = args[1] if len(args) > 1 else None
-    if x is PENDING or x is None:
+def _median(xs):
+    s = sorted(xs)
+    mid = len(s) // 2
+    return float(s[mid]) if len(s) % 2 else (s[mid - 1] + s[mid]) / 2
+
+
+def _num(v):
+    v = _scalar(v)
+    if v is PENDING or v is None:
         return PENDING
-    if not _is_num(x):
-        return math.nan
-    k = 10 ** (d if _is_num(d) else 0)
-    return _js_round(x * k) / k
+    if not _is_num(v):
+        raise SheetError('not a number')
+    return v
 
 
-def _abs(args):
-    x = args[0] if args else None
-    if x is PENDING or x is None:
+def _math(f):
+    def run(args):
+        xs = [_num(a) for a in args]
+        return PENDING if any(x is PENDING for x in xs) else f(*xs)
+    return run
+
+
+def _excel_round(x, digits=0.0, how='near'):
+    """As Excel rounds: halves away from zero; 'up' away from zero, 'down' towards it. 1.005 to 1.01."""
+    k = 10.0 ** math.trunc(digits)
+    y = float(f'{abs(x) * k:.15g}')
+    r = math.ceil(y) if how == 'up' else (math.floor(y) if how == 'down' else math.floor(y + 0.5))
+    return r / k if x >= 0 else -r / k
+
+
+def _exp(x):
+    try:
+        return math.exp(x)
+    except OverflowError:
+        return math.inf
+
+
+def _positive(x):
+    if x <= 0:
+        raise SheetError('#NUM')
+    return x
+
+
+def _mod(a, b):
+    if b == 0:
+        raise SheetError('#DIV/0')
+    return a - b * math.floor(a / b)
+
+
+def _sqrt(x):
+    if x < 0:
+        raise SheetError('#NUM')
+    return math.sqrt(x)
+
+
+def _criterion(given):
+    """A test as COUNTIF and SUMIF take one: 5, ">5", "<>0", "x", "pos*" (* and ? stand for any letters)."""
+    op, want = '=', given
+    if isinstance(given, str):
+        m = re.match(r'^(<=|>=|<>|<|>|=)?(.*)$', given, re.S)
+        op = m.group(1) or '='
+        want = _literal(m.group(2))
+        if want is None:
+            want = ''
+    if isinstance(want, str) and op in ('=', '<>') and re.search(r'[*?]', want):
+        pattern = re.compile('^' + ''.join('.*' if ch == '*' else '.' if ch == '?' else re.escape(ch) for ch in want) + '$',
+                             re.I | re.S)
+        return lambda v: (isinstance(v, str) and bool(pattern.match(v))) == (op == '=')
+
+    def test(v):
+        if v is PENDING or v is None:
+            v = ''
+        if _is_num(want) and not _is_num(v):
+            return op == '<>'
+        if isinstance(want, str) and not isinstance(v, str):
+            return op == '<>'
+        return _compare(v, want, op) == 1.0
+    return test
+
+
+def _ifs(args, average):
+    where = _flat([args[0]])
+    test = _criterion(_scalar(args[1]))
+    source = _flat([args[2]]) if len(args) > 2 else where
+    xs = []
+    for k, v in enumerate(where):
+        if not test(v):
+            continue
+        s = source[k] if k < len(source) else None
+        if s is PENDING:
+            return PENDING
+        if _is_num(s):
+            xs.append(s)
+    if not average:
+        return _total(xs)
+    if not xs:
+        raise SheetError('#DIV/0')
+    return _total(xs) / len(xs)
+
+
+def _sumproduct(args):
+    arrays = [_flat([a]) for a in args]
+    n = len(arrays[0]) if arrays else 0
+    if any(len(a) != n for a in arrays):
+        raise SheetError('#VALUE: the ranges are not the same size')
+    s = 0.0
+    for k in range(n):
+        p = 1.0
+        for a in arrays:
+            if a[k] is PENDING:
+                return PENDING
+            p *= a[k] if _is_num(a[k]) else 0.0
+        s += p
+    return s
+
+
+def _logic(pick):
+    def run(args):
+        vs = _flat(args)
+        if any(v is PENDING for v in vs):
+            return PENDING
+        xs = [v for v in vs if v is not None]
+        if not xs:
+            raise SheetError('#VALUE')
+        return 1.0 if pick(_truthy(x) for x in xs) else 0.0
+    return run
+
+
+def _not(args):
+    v = _scalar(args[0]) if args else None
+    return PENDING if v is PENDING else (0.0 if _truthy(v) else 1.0)
+
+
+def _as_text(v):
+    if v is None:
+        return ''
+    return show(v) if _is_num(v) else str(v)
+
+
+def _concat(args):
+    vs = _flat(args)
+    if any(v is PENDING for v in vs):
         return PENDING
-    return abs(x) if _is_num(x) else math.nan
+    return ''.join(_as_text(v) for v in vs)
 
 
-def _if(args):
-    c = args[0] if args else None
-    a = args[1] if len(args) > 1 else None
-    b = args[2] if len(args) > 2 else None
-    if c is PENDING:
-        return PENDING
-    return a if _truthy(c) else ('' if b is None else b)
+def _blank(v):
+    return v is None or v == '' or v is PENDING
 
 
-FUNCTIONS: Dict[str, Callable] = {'SUM': _sum, 'MIN': _extreme(min), 'MAX': _extreme(max), 'AVERAGE': _average,
-                                  'AVG': _average, 'ROUND': _round, 'ABS': _abs, 'IF': _if}
+FUNCTIONS: Dict[str, Callable] = {
+    'SUM': _over(_total, 0.0),
+    'PRODUCT': _over(lambda xs: math.prod(xs) * 1.0, 0.0),
+    'MIN': _over(min), 'MAX': _over(max),
+    'AVERAGE': _over(lambda xs: _total(xs) / len(xs)),
+    'MEDIAN': _over(_median),
+    'COUNT': _over(lambda xs: float(len(xs)), 0.0),
+    'COUNTA': lambda args: float(sum(1 for v in _flat(args) if not _blank(v))),
+    'COUNTBLANK': lambda args: float(sum(1 for v in _flat(args) if _blank(v))),
+    'STDEV.S': _over(lambda xs: math.sqrt(_spread(xs, True))),
+    'STDEV.P': _over(lambda xs: math.sqrt(_spread(xs, False))),
+    'VAR.S': _over(lambda xs: _spread(xs, True)),
+    'VAR.P': _over(lambda xs: _spread(xs, False)),
+    'SUMPRODUCT': _sumproduct,
+    'COUNTIF': lambda args: float(sum(1 for v in _flat([args[0]]) if _criterion(_scalar(args[1]))(v))),
+    'SUMIF': lambda args: _ifs(args, False),
+    'AVERAGEIF': lambda args: _ifs(args, True),
+    'ROUND': _math(lambda x, d=0.0: _excel_round(x, d)),
+    'ROUNDUP': _math(lambda x, d=0.0: _excel_round(x, d, 'up')),
+    'ROUNDDOWN': _math(lambda x, d=0.0: _excel_round(x, d, 'down')),
+    'TRUNC': _math(lambda x, d=0.0: _excel_round(x, d, 'down')),
+    'INT': _math(lambda x: float(math.floor(x))),
+    'MOD': _math(_mod),
+    'ABS': _math(abs),
+    'SQRT': _math(_sqrt),
+    'POWER': _math(_pow),
+    'EXP': _math(_exp),
+    'LN': _math(lambda x: math.log(_positive(x))),
+    'LOG': _math(lambda x, base=10.0: math.log(_positive(x)) / math.log(_positive(base))),
+    'LOG10': _math(lambda x: math.log10(_positive(x))),
+    'PI': lambda args: math.pi,
+    'AND': _logic(all), 'OR': _logic(any), 'NOT': _not,
+    'TRUE': lambda args: 1.0, 'FALSE': lambda args: 0.0,
+    'CONCAT': _concat,
+}
+ALIASES = {'AVG': 'AVERAGE', 'STDEV': 'STDEV.S', 'STDEVP': 'STDEV.P', 'VAR': 'VAR.S', 'VARP': 'VAR.P',
+           'CONCATENATE': 'CONCAT'}
 
 
-def evaluate(src: str, get: Callable[[int, int], Any], row: Optional[int] = None, scale: float = 1.0):
+def evaluate(src: str, get: Callable[[int, int], Any], row: Optional[int] = None, scale: float = 1.0,
+             rows: Optional[int] = None, cols: Optional[int] = None):
+    """One formula (without its "="), as sheet.js evaluate works it out."""
     tokens = _tokenize(src)
     i = 0
 
@@ -186,65 +401,153 @@ def evaluate(src: str, get: Callable[[int, int], Any], row: Optional[int] = None
             return True
         return False
 
+    def close():
+        if not take(')'):
+            raise SheetError('missing )')
+
+    def skip():
+        """Step over one argument without working it out: the branch of an IF not taken."""
+        nonlocal i
+        depth = 0
+        while i < len(tokens):
+            v = tokens[i]['v'] if tokens[i]['t'] == 'op' else None
+            if depth == 0 and v in (',', ')'):
+                return
+            if v == '(':
+                depth += 1
+            if v == ')':
+                depth -= 1
+            i += 1
+
+    def block(r1, r2, c1, c2):
+        out = _Range(get(r, c) for r in range(r1, r2 + 1) for c in range(c1, c2 + 1))
+        if c1 == c2 and row is not None and r1 <= row <= r2:
+            out.here, out.has_here = out[row - r1], True
+        return out
+
+    def size(n):
+        if n is None:
+            raise SheetError('a whole column or row needs a table')
+        return n
+
+    def call_if():
+        c = _scalar(expression())
+        if not take(','):
+            raise SheetError('IF needs a value for when it is true')
+        if c is PENDING:
+            skip()
+            if take(','):
+                skip()
+            close()
+            return PENDING
+        yes = _truthy(c)
+        v = ''
+        if yes:
+            v = expression()
+        else:
+            skip()
+        if take(','):
+            if yes:
+                skip()
+            else:
+                v = expression()
+        close()
+        return v
+
+    def call_iferror():
+        nonlocal i
+        at, failed, v = i, False, None
+        try:
+            v = _scalar(expression())
+        except (SheetError, OverflowError, ZeroDivisionError, TypeError, ValueError):
+            failed = True
+            i = at
+            skip()
+        if not take(','):
+            raise SheetError('IFERROR needs a value for an error')
+        if failed:
+            v = expression()
+        else:
+            skip()
+        close()
+        return v
+
     def primary():
         nonlocal i
         if i >= len(tokens):
             raise SheetError('formula ends too soon')
         tok = tokens[i]
         i += 1
-        if tok['t'] == 'num':
+        t = tok['t']
+        if t in ('num', 'str'):
             return tok['v']
-        if tok['t'] == 'ref':
+        if t == 'ref':
             return get(tok['r'], tok['c'])
-        if tok['t'] == 'range':
-            out = []
-            for r in range(min(tok['r1'], tok['r2']), max(tok['r1'], tok['r2']) + 1):
-                for c in range(min(tok['c1'], tok['c2']), max(tok['c1'], tok['c2']) + 1):
-                    out.append(get(r, c))
-            return out
-        if tok['t'] == 'name':
-            if take('('):
-                fn = FUNCTIONS.get(tok['v'])
-                if fn is None:
-                    raise SheetError(f"no function {tok['v']}")
-                args = []
-                if not take(')'):
-                    while True:
-                        args.append(comparison())
-                        if not take(','):
-                            break
-                    if not take(')'):
-                        raise SheetError('missing )')
-                return fn(args)
+        if t == 'range':
+            return block(min(tok['r1'], tok['r2']), max(tok['r1'], tok['r2']), min(tok['c1'], tok['c2']), max(tok['c1'], tok['c2']))
+        if t == 'cols':
+            return block(0, size(rows) - 1, min(tok['c1'], tok['c2']), max(tok['c1'], tok['c2']))
+        if t == 'rows':
+            return block(min(tok['r1'], tok['r2']), max(tok['r1'], tok['r2']), 0, size(cols) - 1)
+        if t == 'fn':
+            if not take('('):
+                raise SheetError(f"{tok['v']} needs (")
+            name = ALIASES.get(tok['v'], tok['v'])
+            if name == 'IF':
+                return call_if()
+            if name == 'IFERROR':
+                return call_iferror()
+            fn = FUNCTIONS.get(name)
+            if fn is None:
+                raise SheetError(f"no function {tok['v']}")
+            args = []
+            if not take(')'):
+                while True:
+                    args.append(expression())
+                    if not take(','):
+                        break
+                close()
+            return fn(args)
+        if t == 'name':
             if tok['v'] == 'N':
                 return scale
+            if tok['v'] == 'TRUE':
+                return 1.0
+            if tok['v'] == 'FALSE':
+                return 0.0
             if row is None:
                 raise SheetError(f"{tok['v']} needs a row number")
             return get(row, col_index(tok['v']))
-        if tok['t'] == 'op' and tok['v'] == '(':
-            v = comparison()
-            if not take(')'):
-                raise SheetError('missing )')
+        if t == 'op' and tok['v'] == '(':
+            v = expression()
+            close()
             return v
-        if tok['t'] == 'op' and tok['v'] == '-':
-            return _arith(0.0, power(), lambda a, b: a - b)
-        if tok['t'] == 'op' and tok['v'] == '+':
-            return power()
         raise SheetError(f"unexpected {tok.get('v', 'text')}")
 
-    def power():
-        nonlocal i
+    def unary():
+        if take('-'):
+            return _arith(0.0, unary(), lambda a, b: a - b)
+        if take('+'):
+            return unary()
         v = primary()
-        while peek() and peek().get('v') == '^':
-            i += 1
-            r = primary()
-            v = _arith(v, r, _pow)
+        while take('%'):
+            v = _arith(v, 100.0, lambda a, b: a / b)
         return v
+
+    def power():
+        v = unary()
+        while take('^'):
+            v = _arith(v, unary(), _pow)
+        return v
+
+    def is_op(*ops):
+        tok = peek()
+        return tok is not None and tok['t'] == 'op' and tok['v'] in ops
 
     def term():
         nonlocal i
         v = power()
-        while peek() and peek().get('v') in ('*', '/'):
+        while is_op('*', '/'):
             op = tokens[i]['v']
             i += 1
             r = power()
@@ -259,26 +562,30 @@ def evaluate(src: str, get: Callable[[int, int], Any], row: Optional[int] = None
     def total():
         nonlocal i
         v = term()
-        while peek() and peek().get('v') in ('+', '-'):
+        while is_op('+', '-'):
             op = tokens[i]['v']
             i += 1
             r = term()
             v = _arith(v, r, lambda a, b, op=op: a + b if op == '+' else a - b)
         return v
 
-    def comparison():
-        nonlocal i
+    def joined():
         v = total()
-        while peek() and peek().get('v') in ('<', '>', '<=', '>=', '=', '<>'):
-            op = tokens[i]['v']
-            i += 1
-            r = total()
-            tests = {'<': lambda a, b: a < b, '>': lambda a, b: a > b, '<=': lambda a, b: a <= b,
-                     '>=': lambda a, b: a >= b, '=': lambda a, b: a == b, '<>': lambda a, b: a != b}
-            v = _arith(v, r, lambda a, b, op=op: 1.0 if tests[op](a, b) else 0.0)
+        while take('&'):
+            a, b = _scalar(v), _scalar(total())
+            v = PENDING if a is PENDING or b is PENDING else _as_text(a) + _as_text(b)
         return v
 
-    value = comparison()
+    def expression():
+        nonlocal i
+        v = joined()
+        while is_op('<', '>', '<=', '>=', '=', '<>'):
+            op = tokens[i]['v']
+            i += 1
+            v = _compare(v, joined(), op)
+        return v
+
+    value = expression()
     if i < len(tokens):
         raise SheetError(f"unexpected {tokens[i].get('v', 'text')}")
     return value
@@ -355,9 +662,7 @@ def compute(table: dict) -> List[List[dict]]:
             if col.get('kind') == 'check':
                 result = {'value': 1.0 if raw else 0.0}
             elif formula is not None:
-                v = evaluate(formula, get, row=r, scale=scale)
-                if isinstance(v, list):
-                    raise SheetError('a range needs a function, e.g. SUM')
+                v = _scalar(evaluate(formula, get, row=r, scale=scale, rows=len(rows), cols=len(columns)))
                 if col.get('kind') == 'scaled' and _is_num(v):
                     v *= factor
                 result = {'value': v, 'formula': True}

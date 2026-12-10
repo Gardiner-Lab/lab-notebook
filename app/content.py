@@ -246,12 +246,19 @@ class _Cleaner:
         self.seen_ids.add(bid)
         return bid
 
-    def _tick(self, key: Tuple, ticked: bool) -> Optional[dict]:
+    def _tick(self, key: Tuple, ticked: bool, given: Any = None) -> Optional[dict]:
         if not ticked:
             return None
         old = self.before.get(key)
         if old:
             return {'by': old['by'], 'at': old.get('at')}
+        # A table's columns can be moved, and a tick is found by its column's place: one that comes
+        # with a who and when this row already had keeps them, so moving a column does not stamp
+        # every tick in it anew with whoever moved it. Only a stamp the row really had is kept.
+        if len(key) == 3 and key[2] is not None and isinstance(given, dict) and given.get('by'):
+            for (bid, rid, c), tick in self.before.items():
+                if (bid, rid) == key[:2] and c is not None                         and tick.get('by') == given.get('by') and tick.get('at') == given.get('at'):
+                    return {'by': tick['by'], 'at': tick.get('at')}
         return {'by': self.username, 'at': self.stamp}
 
     def block(self, block: Any, nested: bool = False) -> Optional[dict]:
@@ -348,7 +355,7 @@ class _Cleaner:
             for c, col in enumerate(columns):
                 value = given[c] if c < len(given) else None
                 if col['kind'] == 'check':
-                    cells.append(self._tick((bid, rid, c), bool(value)))
+                    cells.append(self._tick((bid, rid, c), bool(value), value))
                 else:
                     cells.append(clean_inline(value) if value is not None else '')
             rows.append({'id': rid, 'cells': cells})

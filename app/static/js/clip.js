@@ -124,6 +124,58 @@
       return grid;
     },
 
+    /** Rows as tab-separated text, as spreadsheets read it: a cell holding a tab, a line break or a quote goes in quotes. */
+    tsvOf(grid) {
+      const cell = (v) => (/[\t\r\n"]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+      return grid.map((row) => row.map((v) => cell(String(v ?? ''))).join('\t')).join('\r\n');
+    },
+
+    /**
+     * Rows as an HTML table, for pasting into Word, Excel or a page. With `whole` (a table block) the
+     * table itself goes with it, columns, formulas and all, so pasted into a notebook it comes back as
+     * the same table and not only as the words it shows.
+     */
+    tableHtml(grid, whole = null, { names = false } = {}) {
+      const attr = whole ? ` data-notebook-table="${encodeURIComponent(JSON.stringify(whole))}"` : '';
+      const rows = grid.map((row, r) => `<tr>${row.map((v) => {
+        const tag = names && r === 0 ? 'th' : 'td';
+        return `<${tag}>${this.escape(v ?? '')}</${tag}>`;
+      }).join('')}</tr>`);
+      return `<table${attr}>${rows.join('')}</table>`;
+    },
+
+    /**
+     * The table a notebook copied, from the HTML on the clipboard, as a new table: new ids, nothing
+     * ticked (it is to be done again where it goes), at most as large as a table may be. `clean` makes
+     * a cell's markup safe. Null when the clipboard holds no such table.
+     */
+    copiedTable(html, clean = (v) => this.escape(v)) {
+      const m = /data-notebook-table="([^"]*)"/.exec(String(html || ''));
+      if (!m) return null;
+      let t;
+      try { t = JSON.parse(decodeURIComponent(m[1].replace(/&amp;/g, '&'))); } catch { return null; }
+      if (!t || !Array.isArray(t.columns) || !Array.isArray(t.rows) || !t.columns.length) return null;
+      const KINDS = ['text', 'number', 'scaled', 'fill', 'check', 'formula'];
+      const text = (v) => (typeof v === 'string' ? v : (typeof v === 'number' ? String(v) : ''));
+      const columns = t.columns.slice(0, this.MAX_COLUMNS).map((col) => {
+        col = col && typeof col === 'object' ? col : {};
+        const out = { name: clean(text(col.name)), kind: KINDS.includes(col.kind) ? col.kind : 'text',
+          unit: text(col.unit).slice(0, 30), formula: text(col.formula).slice(0, 500) };
+        if (Number.isFinite(col.width) && col.width >= 40 && col.width <= 2000) out.width = Math.round(col.width);
+        return out;
+      });
+      const rows = t.rows.slice(0, this.MAX_ROWS).map((row) => {
+        const given = row && Array.isArray(row.cells) ? row.cells : [];
+        return { id: newId(), cells: columns.map((col, c) => (col.kind === 'check' ? null : clean(text(given[c])))) };
+      });
+      const sc = t.scale && typeof t.scale === 'object' ? t.scale : null;
+      const scale = sc ? { label: text(sc.label).slice(0, 60) || 'Reactions',
+        value: Number.isFinite(+sc.value) ? +sc.value : 1, base: Number.isFinite(+sc.base) && +sc.base ? +sc.base : 1 } : null;
+      const out = { id: newId(), type: 'table', title: text(t.title).slice(0, 200), scale, columns, rows };
+      if (t.rows.length > this.MAX_ROWS || t.columns.length > this.MAX_COLUMNS) out.cut = true;
+      return out;
+    },
+
     // A cell is kept as markup (app/content.py INLINE_TAGS), so copied words go in as words.
     escape: (v) => String(v).replace(/[&<>"]/g, (ch) => `&#${ch.charCodeAt(0)};`),
 

@@ -10,12 +10,17 @@
  *   fill      left blank in a protocol, filled in when it is used
  *   check     ticked off (who and when is recorded by the server)
  *
- * Any cell starting with "=" is a formula of its own, over the cells of the
- * table: A1 is column A of the first row, A1:A5 a range, and a column formula
- * may name a column alone (=B*C) to mean that column in the same row. N is the
- * scale's value (the number of reactions); a scaled column multiplies by N
- * divided by the scale's base itself.
- * Functions: SUM, MIN, MAX, AVERAGE (AVG), ROUND(x, digits), ABS, IF(c, a, b).
+ * Any cell starting with "=" is a formula of its own, written as in Excel, over the
+ * cells of the table: A1 is column A of the first row, A1:C3 a range, A:C whole
+ * columns, 2:3 whole rows; $A$1 reads as A1. A column formula may also name a
+ * column alone (=B*C) to mean that column in the same row, and a one-column range
+ * used where one value is wanted is its cell in the same row, as in Excel. N is
+ * the scale's value (the number of reactions); a scaled column multiplies by N
+ * divided by the scale's base itself. "Text" in quotes, & joins text, 5% is 0.05.
+ * Functions, by Excel's names: SUM, PRODUCT, MIN, MAX, AVERAGE, MEDIAN, COUNT,
+ * COUNTA, COUNTBLANK, COUNTIF, SUMIF, AVERAGEIF, SUMPRODUCT, STDEV(.S/.P),
+ * VAR(.S/.P), ROUND, ROUNDUP, ROUNDDOWN, TRUNC, INT, MOD, ABS, SQRT, POWER, EXP,
+ * LN, LOG, LOG10, PI, IF, IFERROR, AND, OR, NOT, TRUE, FALSE, CONCAT.
  *
  * A formula waiting on a cell nobody has filled in yet shows nothing, rather
  * than a number worked out from a blank. A blank number or fill-in cell in a
@@ -40,98 +45,337 @@
     return s;
   };
 
+  // One piece of a formula: whole rows (2:3), a number, "text", a function's name (it is followed by "(",
+  // and may have a dot, as STDEV.S), a cell, column or range (A1, B, A1:C3, A:C), or an operator.
+  // A $ (an absolute reference, as Excel writes them) is read and makes no difference here.
+  const TOKEN = /(\$?\d+:\$?\d+)|(\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|\.\d+)|"((?:[^"]|"")*)"|([A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z0-9]+)+|[A-Za-z][A-Za-z0-9]*(?=\s*\())|(\$?)([A-Za-z]+)(\$?)(\d+)?(?::(\$?)([A-Za-z]+)(\$?)(\d+)?)?|(<=|>=|<>|[-+*/^(),;<>=&%])/y;
+
   function tokenize(src) {
     const tokens = [];
-    const re = /(\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|\.\d+)|([A-Za-z]+)(\d+)?(?::([A-Za-z]+)(\d+))?|(<=|>=|<>|[-+*/^(),;<>=])/y;
     let pos = 0;
     while (pos < src.length) {
       if (/\s/.test(src[pos])) { pos += 1; continue; }
-      re.lastIndex = pos;
-      const m = re.exec(src);
+      TOKEN.lastIndex = pos;
+      const m = TOKEN.exec(src);
       if (!m) throw new SheetError(`cannot read "${src.slice(pos).trim()}"`);
-      pos = re.lastIndex;
-      if (m[1] !== undefined) tokens.push({ t: 'num', v: parseFloat(m[1]) });
-      else if (m[2] !== undefined) {
-        if (m[4] !== undefined) tokens.push({ t: 'range', c1: colIndex(m[2]), r1: +m[3] - 1, c2: colIndex(m[4]), r2: +m[5] - 1 });
-        else if (m[3] !== undefined) tokens.push({ t: 'ref', c: colIndex(m[2]), r: +m[3] - 1 });
-        else tokens.push({ t: 'name', v: m[2].toUpperCase() });
-      } else tokens.push({ t: 'op', v: m[6] === ';' ? ',' : m[6] });
+      pos = TOKEN.lastIndex;
+      if (m[1] !== undefined) {
+        const [a, b] = m[1].replace(/\$/g, '').split(':').map(Number);
+        tokens.push({ t: 'rows', r1: a - 1, r2: b - 1 });
+      } else if (m[2] !== undefined) tokens.push({ t: 'num', v: parseFloat(m[2]) });
+      else if (m[3] !== undefined) tokens.push({ t: 'str', v: m[3].replace(/""/g, '"') });
+      else if (m[4] !== undefined) tokens.push({ t: 'fn', v: m[4].toUpperCase() });
+      else if (m[6] !== undefined) {
+        if (m[10] !== undefined) {
+          if ((m[8] === undefined) !== (m[12] === undefined)) throw new SheetError(`${m[0]}: give both ends a row number, or neither`);
+          if (m[8] === undefined) tokens.push({ t: 'cols', c1: colIndex(m[6]), c2: colIndex(m[10]) });
+          else tokens.push({ t: 'range', c1: colIndex(m[6]), r1: +m[8] - 1, c2: colIndex(m[10]), r2: +m[12] - 1 });
+        } else if (m[8] !== undefined) tokens.push({ t: 'ref', c: colIndex(m[6]), r: +m[8] - 1 });
+        else tokens.push({ t: 'name', v: m[6].toUpperCase() });
+      } else tokens.push({ t: 'op', v: m[13] === ';' ? ',' : m[13] });
     }
     return tokens;
   }
 
   const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 
+  /**
+   * One value where one is wanted. A range of one column, used where one value is wanted, is its cell
+   * in the row being worked out, as Excel has it (=A:A*2 in row 3 is A3*2); any other range is an error.
+   */
+  function scalar(v) {
+    if (!Array.isArray(v)) return v;
+    if (v.here !== undefined) return v.here;
+    throw new SheetError('a range needs a function, e.g. SUM');
+  }
+
   function arith(a, b, f) {
+    a = scalar(a); b = scalar(b);
     if (a === PENDING || b === PENDING || a === null || b === null) return PENDING;
     if (!isNum(a) || !isNum(b)) throw new SheetError('not a number');
     return f(a, b);
   }
 
-  const FUNCTIONS = {
-    SUM: (args) => { let s = 0; for (const v of args.flat()) { if (v === PENDING) return PENDING; if (isNum(v)) s += v; } return s; },
-    MIN: (args) => { const xs = []; for (const v of args.flat()) { if (v === PENDING) return PENDING; if (isNum(v)) xs.push(v); } return xs.length ? Math.min(...xs) : PENDING; },
-    MAX: (args) => { const xs = []; for (const v of args.flat()) { if (v === PENDING) return PENDING; if (isNum(v)) xs.push(v); } return xs.length ? Math.max(...xs) : PENDING; },
-    AVERAGE: (args) => { const xs = []; for (const v of args.flat()) { if (v === PENDING) return PENDING; if (isNum(v)) xs.push(v); } return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : PENDING; },
-    ROUND: ([x, d]) => { if (x === PENDING || x === null) return PENDING; const k = 10 ** (isNum(d) ? d : 0); return Math.round(x * k) / k; },
-    ABS: ([x]) => (x === PENDING || x === null ? PENDING : Math.abs(x)),
-    IF: ([c, a, b]) => (c === PENDING ? PENDING : (c ? a : b ?? '')),
-  };
-  FUNCTIONS.AVG = FUNCTIONS.AVERAGE;
+  /**
+   * Two values compared, as Excel compares them: numbers as numbers, text without regard to case,
+   * a number before any text. A blank is 0 beside a number and "" beside text.
+   */
+  function compare(a, b, op) {
+    a = scalar(a); b = scalar(b);
+    if (a === PENDING || b === PENDING) return PENDING;
+    if (a === null) a = typeof b === 'string' ? '' : 0;
+    if (b === null) b = typeof a === 'string' ? '' : 0;
+    let d;
+    if (isNum(a) && isNum(b)) d = a === b ? 0 : (a < b ? -1 : 1);
+    else if (typeof a === 'string' && typeof b === 'string') {
+      const x = a.toLowerCase();
+      const y = b.toLowerCase();
+      d = x === y ? 0 : (x < y ? -1 : 1);
+    } else d = isNum(a) ? -1 : 1;
+    return { '<': d < 0, '>': d > 0, '<=': d <= 0, '>=': d >= 0, '=': d === 0, '<>': d !== 0 }[op] ? 1 : 0;
+  }
 
-  /** Evaluate one formula (without its "="), reading cells through `get(row, col)`. */
+  /** True as IF reads a condition: not 0, not empty. */
+  const truthy = (v) => !(v === 0 || v === '' || v === null || Number.isNaN(v));
+
+  // The numbers among some values; null when one is still to be filled in, so the answer waits for it.
+  function numbers(list) {
+    const xs = [];
+    for (const v of list.flat(Infinity)) {
+      if (v === PENDING) return null;
+      if (isNum(v)) xs.push(v);
+    }
+    return xs;
+  }
+  // A function of the numbers given, cells and ranges alike; `none` when there are none.
+  const over = (f, none = PENDING) => (list) => {
+    const xs = numbers(list);
+    if (xs === null) return PENDING;
+    return xs.length ? f(xs) : none;
+  };
+  const total = (xs) => xs.reduce((a, b) => a + b, 0);
+  function spread(xs, sample) {
+    const n = xs.length - (sample ? 1 : 0);
+    if (n <= 0) throw new SheetError('#DIV/0');
+    const mean = total(xs) / xs.length;
+    return total(xs.map((x) => (x - mean) ** 2)) / n;
+  }
+  function median(xs) {
+    const s = [...xs].sort((a, b) => a - b);
+    const mid = Math.floor(s.length / 2);
+    return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+  }
+  // A number argument: waits when it is still to come, an error when it is not a number.
+  function num(v) {
+    v = scalar(v);
+    if (v === PENDING || v === null) return PENDING;
+    if (!isNum(v)) throw new SheetError('not a number');
+    return v;
+  }
+  // A function of number arguments, given one by one.
+  const math = (f) => (list) => {
+    const xs = list.map(num);
+    return xs.includes(PENDING) ? PENDING : f(...xs);
+  };
+  /**
+   * Rounded as Excel rounds: halves away from zero, to `digits` places (fewer than none rounds to tens,
+   * hundreds...); `how` 'up' is away from zero, 'down' towards it. 1.005 rounds to 1.01, as it reads.
+   */
+  function excelRound(x, digits = 0, how = 'near') {
+    const k = 10 ** Math.trunc(digits);
+    const y = Number((Math.abs(x) * k).toPrecision(15));
+    const r = how === 'up' ? Math.ceil(y) : (how === 'down' ? Math.floor(y) : Math.floor(y + 0.5));
+    return x >= 0 ? r / k : -r / k;
+  }
+  function positive(x) { if (x <= 0) throw new SheetError('#NUM'); return x; }
+
+  /** A test as COUNTIF and SUMIF take one: 5, ">5", "<>0", "x", "pos*" (* and ? stand for any letters). */
+  function criterion(given) {
+    let op = '=';
+    let want = given;
+    if (typeof given === 'string') {
+      const m = /^(<=|>=|<>|<|>|=)?([\s\S]*)$/.exec(given);
+      op = m[1] || '=';
+      want = literal(m[2]) ?? '';
+    }
+    if (typeof want === 'string' && (op === '=' || op === '<>') && /[*?]/.test(want)) {
+      const re = new RegExp(`^${want.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[\\s\\S]*').replace(/\?/g, '[\\s\\S]')}$`, 'i');
+      return (v) => (typeof v === 'string' && re.test(v)) === (op === '=');
+    }
+    return (v) => {
+      if (v === PENDING || v === null) v = '';
+      if (typeof want === 'number' && typeof v !== 'number') return op === '<>';
+      if (typeof want === 'string' && typeof v !== 'string') return op === '<>';
+      return compare(v, want, op) === 1;
+    };
+  }
+  function ifs(list, average) {
+    const where = [list[0]].flat(Infinity);
+    const test = criterion(scalar(list[1]));
+    const from = list.length > 2 ? [list[2]].flat(Infinity) : where;
+    const xs = [];
+    for (let k = 0; k < where.length; k++) {
+      if (!test(where[k])) continue;
+      if (from[k] === PENDING) return PENDING;
+      if (isNum(from[k])) xs.push(from[k]);
+    }
+    if (!average) return total(xs);
+    if (!xs.length) throw new SheetError('#DIV/0');
+    return total(xs) / xs.length;
+  }
+
+  /**
+   * The functions, by Excel's names. Each takes its arguments worked out (a range as the list of its
+   * cells); IF and IFERROR are worked out as they are read, so only the branch taken counts.
+   */
+  const FUNCTIONS = {
+    SUM: over(total, 0),
+    PRODUCT: over((xs) => xs.reduce((a, b) => a * b, 1), 0),
+    MIN: over((xs) => Math.min(...xs)),
+    MAX: over((xs) => Math.max(...xs)),
+    AVERAGE: over((xs) => total(xs) / xs.length),
+    MEDIAN: over(median),
+    COUNT: over((xs) => xs.length, 0),
+    COUNTA: (list) => list.flat(Infinity).filter((v) => v !== null && v !== '' && v !== PENDING).length,
+    COUNTBLANK: (list) => list.flat(Infinity).filter((v) => v === null || v === '' || v === PENDING).length,
+    'STDEV.S': over((xs) => Math.sqrt(spread(xs, true))),
+    'STDEV.P': over((xs) => Math.sqrt(spread(xs, false))),
+    'VAR.S': over((xs) => spread(xs, true)),
+    'VAR.P': over((xs) => spread(xs, false)),
+    SUMPRODUCT: (list) => {
+      const arrays = list.map((a) => [a].flat(Infinity));
+      const n = arrays[0] ? arrays[0].length : 0;
+      if (arrays.some((a) => a.length !== n)) throw new SheetError('#VALUE: the ranges are not the same size');
+      let s = 0;
+      for (let k = 0; k < n; k++) {
+        let p = 1;
+        for (const a of arrays) { if (a[k] === PENDING) return PENDING; p *= isNum(a[k]) ? a[k] : 0; }
+        s += p;
+      }
+      return s;
+    },
+    COUNTIF: (list) => {
+      const test = criterion(scalar(list[1]));
+      return [list[0]].flat(Infinity).filter((v) => test(v)).length;
+    },
+    SUMIF: (list) => ifs(list, false),
+    AVERAGEIF: (list) => ifs(list, true),
+    ROUND: math((x, d = 0) => excelRound(x, d)),
+    ROUNDUP: math((x, d = 0) => excelRound(x, d, 'up')),
+    ROUNDDOWN: math((x, d = 0) => excelRound(x, d, 'down')),
+    TRUNC: math((x, d = 0) => excelRound(x, d, 'down')),
+    INT: math((x) => Math.floor(x)),
+    MOD: math((a, b) => { if (b === 0) throw new SheetError('#DIV/0'); return a - b * Math.floor(a / b); }),
+    ABS: math((x) => Math.abs(x)),
+    SQRT: math((x) => { if (x < 0) throw new SheetError('#NUM'); return Math.sqrt(x); }),
+    POWER: math((a, b) => a ** b),
+    EXP: math((x) => Math.exp(x)),
+    LN: math((x) => Math.log(positive(x))),
+    LOG: math((x, base = 10) => Math.log(positive(x)) / Math.log(positive(base))),
+    LOG10: math((x) => Math.log10(positive(x))),
+    PI: () => Math.PI,
+    AND: (list) => { const v = list.flat(Infinity); if (v.includes(PENDING)) return PENDING; const xs = v.filter((x) => x !== null); if (!xs.length) throw new SheetError('#VALUE'); return xs.every(truthy) ? 1 : 0; },
+    OR: (list) => { const v = list.flat(Infinity); if (v.includes(PENDING)) return PENDING; const xs = v.filter((x) => x !== null); if (!xs.length) throw new SheetError('#VALUE'); return xs.some(truthy) ? 1 : 0; },
+    NOT: (list) => { const v = scalar(list[0]); return v === PENDING ? PENDING : (truthy(v) ? 0 : 1); },
+    TRUE: () => 1,
+    FALSE: () => 0,
+    CONCAT: (list) => { const v = list.flat(Infinity); if (v.includes(PENDING)) return PENDING; return v.map(asText).join(''); },
+  };
+  const ALIASES = { AVG: 'AVERAGE', STDEV: 'STDEV.S', STDEVP: 'STDEV.P', VAR: 'VAR.S', VARP: 'VAR.P', CONCATENATE: 'CONCAT' };
+  const asText = (v) => (v === null ? '' : (typeof v === 'number' ? show(v) : String(v)));
+
+  /**
+   * Evaluate one formula (without its "="), reading cells through `get(row, col)`; `row` is the row
+   * being worked out, `rows` and `cols` how many the table has (for whole columns and rows).
+   */
   function evaluate(src, ctx) {
     const tokens = tokenize(src);
     let i = 0;
     const peek = () => tokens[i];
-    const take = (v) => { if (tokens[i] && tokens[i].v === v) { i += 1; return true; } return false; };
+    const take = (v) => { if (tokens[i] && tokens[i].t === 'op' && tokens[i].v === v) { i += 1; return true; } return false; };
+    const close = () => { if (!take(')')) throw new SheetError('missing )'); };
+    // Step over one argument without working it out: the branch of an IF not taken.
+    function skip() {
+      let depth = 0;
+      while (i < tokens.length) {
+        const v = tokens[i].t === 'op' ? tokens[i].v : null;
+        if (depth === 0 && (v === ',' || v === ')')) return;
+        if (v === '(') depth += 1;
+        if (v === ')') depth -= 1;
+        i += 1;
+      }
+    }
+    const block = (r1, r2, c1, c2) => {
+      const out = [];
+      for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) out.push(ctx.get(r, c));
+      if (c1 === c2 && ctx.row !== undefined && ctx.row >= r1 && ctx.row <= r2) out.here = out[ctx.row - r1];
+      return out;
+    };
+    const size = (key) => { if (ctx[key] === undefined) throw new SheetError('a whole column or row needs a table'); return ctx[key]; };
+
+    function callIf() {
+      const c = scalar(expression());
+      if (!take(',')) throw new SheetError('IF needs a value for when it is true');
+      if (c === PENDING) { skip(); if (take(',')) skip(); close(); return PENDING; }
+      const yes = truthy(c);
+      let v = '';
+      if (yes) v = expression(); else skip();
+      if (take(',')) { if (yes) skip(); else v = expression(); }
+      close();
+      return v;
+    }
+    function callIferror() {
+      const at = i;
+      let v;
+      let failed = false;
+      try { v = scalar(expression()); } catch (err) {
+        if (!(err instanceof SheetError)) throw err;
+        failed = true;
+        i = at;
+        skip();
+      }
+      if (!take(',')) throw new SheetError('IFERROR needs a value for an error');
+      if (failed) v = expression(); else skip();
+      close();
+      return v;
+    }
 
     function primary() {
       const tok = tokens[i++];
       if (!tok) throw new SheetError('formula ends too soon');
-      if (tok.t === 'num') return tok.v;
+      if (tok.t === 'num' || tok.t === 'str') return tok.v;
       if (tok.t === 'ref') return ctx.get(tok.r, tok.c);
       if (tok.t === 'range') {
-        const out = [];
-        for (let r = Math.min(tok.r1, tok.r2); r <= Math.max(tok.r1, tok.r2); r++) {
-          for (let c = Math.min(tok.c1, tok.c2); c <= Math.max(tok.c1, tok.c2); c++) out.push(ctx.get(r, c));
+        return block(Math.min(tok.r1, tok.r2), Math.max(tok.r1, tok.r2), Math.min(tok.c1, tok.c2), Math.max(tok.c1, tok.c2));
+      }
+      // Whole columns (A:C) and whole rows (2:3), as far as the table goes.
+      if (tok.t === 'cols') return block(0, size('rows') - 1, Math.min(tok.c1, tok.c2), Math.max(tok.c1, tok.c2));
+      if (tok.t === 'rows') return block(Math.min(tok.r1, tok.r2), Math.max(tok.r1, tok.r2), 0, size('cols') - 1);
+      if (tok.t === 'fn') {
+        if (!take('(')) throw new SheetError(`${tok.v} needs (`);
+        const name = ALIASES[tok.v] || tok.v;
+        if (name === 'IF') return callIf();
+        if (name === 'IFERROR') return callIferror();
+        const fn = FUNCTIONS[name];
+        if (!fn) throw new SheetError(`no function ${tok.v}`);
+        const list = [];
+        if (!take(')')) {
+          do { list.push(expression()); } while (take(','));
+          close();
         }
-        return out;
+        return fn(list);
       }
       if (tok.t === 'name') {
-        if (take('(')) {
-          const fn = FUNCTIONS[tok.v];
-          if (!fn) throw new SheetError(`no function ${tok.v}`);
-          const args = [];
-          if (!take(')')) {
-            do { args.push(comparison()); } while (take(','));
-            if (!take(')')) throw new SheetError('missing )');
-          }
-          return fn(args);
-        }
         if (tok.v === 'N') return ctx.scale;
+        if (tok.v === 'TRUE') return 1;
+        if (tok.v === 'FALSE') return 0;
         // A column alone: that column, in the row being worked out.
         if (ctx.row === undefined) throw new SheetError(`${tok.v} needs a row number`);
         return ctx.get(ctx.row, colIndex(tok.v));
       }
       if (tok.t === 'op' && tok.v === '(') {
-        const v = comparison();
-        if (!take(')')) throw new SheetError('missing )');
+        const v = expression();
+        close();
         return v;
       }
-      if (tok.t === 'op' && tok.v === '-') return arith(0, unaryOperand(), (a, b) => a - b);
-      if (tok.t === 'op' && tok.v === '+') return unaryOperand();
       throw new SheetError(`unexpected ${tok.v}`);
     }
-    function unaryOperand() { return power(); }
-    function power() {
+    // A sign goes before a power, as in Excel: -2^2 is 4. A % after a value is a hundredth of it.
+    function unary() {
+      if (take('-')) return arith(0, unary(), (a, b) => a - b);
+      if (take('+')) return unary();
       let v = primary();
-      while (peek() && peek().v === '^') { i++; const r = primary(); v = arith(v, r, (a, b) => a ** b); }
+      while (take('%')) v = arith(v, 100, (a, b) => a / b);
+      return v;
+    }
+    function power() {
+      let v = unary();
+      while (take('^')) { const r = unary(); v = arith(v, r, (a, b) => a ** b); }
       return v;
     }
     function term() {
       let v = power();
-      while (peek() && (peek().v === '*' || peek().v === '/')) {
+      while (peek() && peek().t === 'op' && (peek().v === '*' || peek().v === '/')) {
         const op = tokens[i++].v;
         const r = power();
         v = arith(v, r, (a, b) => {
@@ -143,23 +387,33 @@
     }
     function sum() {
       let v = term();
-      while (peek() && (peek().v === '+' || peek().v === '-')) {
+      while (peek() && peek().t === 'op' && (peek().v === '+' || peek().v === '-')) {
         const op = tokens[i++].v;
         const r = term();
         v = arith(v, r, (a, b) => (op === '+' ? a + b : a - b));
       }
       return v;
     }
-    function comparison() {
+    // & joins text: "Tube "&A1.
+    function joined() {
       let v = sum();
-      while (peek() && ['<', '>', '<=', '>=', '=', '<>'].includes(peek().v)) {
-        const op = tokens[i++].v;
+      while (take('&')) {
         const r = sum();
-        v = arith(v, r, (a, b) => ({ '<': a < b, '>': a > b, '<=': a <= b, '>=': a >= b, '=': a === b, '<>': a !== b }[op] ? 1 : 0));
+        const a = scalar(v);
+        const b = scalar(r);
+        v = a === PENDING || b === PENDING ? PENDING : asText(a) + asText(b);
       }
       return v;
     }
-    const value = comparison();
+    function expression() {
+      let v = joined();
+      while (peek() && peek().t === 'op' && ['<', '>', '<=', '>=', '=', '<>'].includes(peek().v)) {
+        const op = tokens[i++].v;
+        v = compare(v, joined(), op);
+      }
+      return v;
+    }
+    const value = expression();
     if (i < tokens.length) throw new SheetError(`unexpected ${tokens[i].v ?? 'text'}`);
     return value;
   }
@@ -226,8 +480,7 @@
         const formula = cellFormula(r, c);
         if (col.kind === 'check') result = { value: raw ? 1 : 0 };
         else if (formula !== null) {
-          let v = evaluate(formula, { get, row: r, scale });
-          if (Array.isArray(v)) throw new SheetError('a range needs a function, e.g. SUM');
+          let v = scalar(evaluate(formula, { get, row: r, scale, rows: rows.length, cols: columns.length }));
           if (col.kind === 'scaled' && isNum(v)) v *= factor;
           result = { value: v, formula: true };
         } else {
@@ -263,7 +516,75 @@
     return String(Math.round(value * 100) / 100);
   }
 
-  const Sheet = { compute, evaluate, show, colName, colIndex, plain, PENDING };
+  /**
+   * A formula with its columns moved: `where(c)` is where column c is now, of `count` columns. A cell
+   * (B2), a column alone (B) and a range (A1:C3, A:C) each follow the columns they named; a range whose
+   * columns are no longer side by side is written as the runs that are (A:B, D), which SUM and the rest
+   * read the same. Text in quotes, function names, whole rows, N and anything past the table's last
+   * column stay as they are. A cell may hold formatting: only the text between its tags is read.
+   */
+  function moveInFormula(src, where, count) {
+    const inTable = (c) => c >= 0 && c < count;
+    const runs = (c1, c2) => {
+      const placed = [];
+      for (let c = Math.min(c1, c2); c <= Math.max(c1, c2); c++) placed.push(inTable(c) ? where(c) : c);
+      placed.sort((a, b) => a - b);
+      const out = [];
+      for (const c of placed) {
+        const last = out[out.length - 1];
+        if (last && c === last[1] + 1) last[1] = c; else out.push([c, c]);
+      }
+      return out;
+    };
+    const text = (s) => {
+      let out = '';
+      let pos = 0;
+      while (pos < s.length) {
+        TOKEN.lastIndex = pos;
+        const m = TOKEN.exec(s);
+        if (!m) { out += s[pos]; pos += 1; continue; }
+        pos = TOKEN.lastIndex;
+        if (m[6] === undefined) { out += m[0]; continue; }
+        const c1 = colIndex(m[6]);
+        if (m[10] !== undefined) {
+          const c2 = colIndex(m[10]);
+          if (!inTable(c1) && !inTable(c2)) { out += m[0]; continue; }
+          out += runs(c1, c2).map(([a, b]) => (a === b && m[8] !== undefined && m[8] === m[12]
+            ? `${m[5]}${colName(a)}${m[7]}${m[8]}`
+            : `${m[5]}${colName(a)}${m[7]}${m[8] ?? ''}:${m[9]}${colName(b)}${m[11]}${m[12] ?? ''}`)).join(', ');
+        } else if (['N', 'TRUE', 'FALSE'].includes(m[6].toUpperCase()) && m[8] === undefined) out += m[0];
+        else out += inTable(c1) ? `${m[5]}${colName(where(c1))}${m[7]}${m[8] ?? ''}` : m[0];
+      }
+      return out;
+    };
+    return String(src).split(/(<[^>]*>)/).map((part, k) => (k % 2 ? part : text(part))).join('');
+  }
+
+  /**
+   * Move a table's column from one place to another, its cells with it, and every formula in the
+   * table rewritten so it still means the same cells. False when there is nothing to move.
+   */
+  function moveColumn(table, from, to) {
+    const count = table.columns.length;
+    if (from === to || from < 0 || to < 0 || from >= count || to >= count) return false;
+    const order = [...Array(count).keys()];
+    order.splice(to, 0, ...order.splice(from, 1));       // order[new place] = old place
+    const where = new Array(count);
+    order.forEach((old, now) => { where[old] = now; });
+    const place = (c) => where[c];
+    const isFormula = (v) => typeof v === 'string' && plain(v).trim().startsWith('=');
+    table.columns.splice(0, count, ...order.map((c) => table.columns[c]));
+    for (const col of table.columns) {
+      if (col && col.formula) col.formula = moveInFormula(col.formula, place, count);
+    }
+    for (const row of table.rows) {
+      const cells = row.cells || [];
+      row.cells = order.map((c) => (isFormula(cells[c]) ? moveInFormula(cells[c], place, count) : (cells[c] ?? null)));
+    }
+    return true;
+  }
+
+  const Sheet = { compute, evaluate, show, colName, colIndex, plain, moveColumn, moveInFormula, PENDING };
   if (typeof module !== 'undefined' && module.exports) module.exports = Sheet;
   else root.Sheet = Sheet;
 }(typeof window !== 'undefined' ? window : globalThis));
