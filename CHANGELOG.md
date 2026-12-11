@@ -5,6 +5,7 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.43.0] - 2026-12-11
 ### Changed
 - **An administrator of the suite no longer sees everyone's work.** The administrator's job is accounts:
   creating them, resetting passwords and putting people in labs. In the notebook an administrator is now
