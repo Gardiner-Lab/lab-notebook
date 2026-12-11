@@ -9,10 +9,10 @@ Trellis Tools' digital lab notebook.
 - **A protocol library**, in a Protocols tab of its own, with folders, search and favourites. Your
   starred protocols are listed in the sidebar.
   - A protocol belongs to its author's lab: the lab sees and uses it, other labs do not.
-  - Whoever wrote a protocol, their lab's lead and administrators can change it, and share it with other
+  - Whoever wrote a protocol and their lab's lead can change it, and share it with other
     labs (👥 Share). A share lasts until it is retracted. The other lab can use, copy and export it, not
     change it.
-  - The protocols supplied with the notebook are every lab's.
+  - The protocols supplied with the notebook are every lab's; a lab admin of any lab can change them.
   - Every version is kept, and a protocol used on a day keeps the version that was used.
 - **A guide to start from.** "How to write a protocol (start here)", first in the library, shows
   every kind of table by example. Make a copy of it to start your own.
@@ -24,9 +24,10 @@ Trellis Tools' digital lab notebook.
   out from its concentration.
 - **Plasmid links.** Type `@` in a page to link a plasmid from the editor's library. Clicking the link
   opens the plasmid in the Sequence Editor.
-- **Who sees what.** Your notebook is yours. Lab leads can read their lab's notebooks, and
-  administrators can read all of them. Only the owner changes a notebook, and those its pages are
-  shared with.
+- **Who sees what.** Your notebook is yours. Lab leads can read their lab's notebooks. An
+  administrator of the suite manages accounts, not notebooks: in the notebook they see their own
+  work, what is shared with them, and what their role in their own labs opens to them, as anyone
+  does. Only the owner changes a notebook, and those its pages are shared with.
   - **Working together on a page.** Share a page (or a day) with people or labs of your chair group
     (👥 Share, on the page): they open it and the pages under it under "Shared with me", change them
     and add pages under them, and can show it under a page of their own too (⋯ › Show also under
@@ -64,8 +65,8 @@ Trellis Tools' digital lab notebook.
 
 The notebook runs inside [Trellis Tools](https://github.com/Gardiner-Lab/gardiner-lab-suite),
 behind its proxy at `/notebook/`. Sign-in is the suite's: the proxy says who is signed in, and the
-notebook reads who is an administrator from the suite's account directory and who leads which lab
-from the suite's own database. It has no accounts of its own. Don't expose it outside the proxy.
+notebook reads who leads which lab from the suite's own database (and who is an administrator from
+the suite's account directory, which gives no rights in the notebook). It has no accounts of its own. Don't expose it outside the proxy.
 
 | Setting | Default | |
 | --- | --- | --- |

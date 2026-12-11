@@ -50,7 +50,7 @@ def me(person):
                     'names': people.display_names(),
                     'notebook': notebook,
                     # A lab lead shares their notebook; anyone exports it.
-                    'can_share_notebook': person.is_admin or person.is_lab_lead,
+                    'can_share_notebook': person.is_lab_lead,
                     'library': notes.library_root(),
                     'others': notes.notebooks(person),
                     # Pages others share with them to work on together.
@@ -416,7 +416,7 @@ def get_deleted(person, note_id):
 @signed_in
 def restore_deleted(person, note_id):
     restored = notes.undelete(person, note_id)
-    # Shown as its owner or the library sees it; an admin may restore what they cannot open.
+    # Shown as its owner or the library sees it; if it is not theirs to open, only that it came back.
     try:
         return jsonify({'note': notes.get(person, restored)})
     except notes.Forbidden:

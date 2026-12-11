@@ -72,7 +72,7 @@ def test_protocols_stay_in_their_lab_until_shared(as_user):
     assert zoe.post('/api/notes', json={'parent_id': folder['id'], 'title': 'x', 'type': 'protocol'}).status_code == 403
     assert zoe.get(f"/api/notes/{secret['id']}").status_code == 403
 
-    # Only who may change it shares it: the author, their lead, an admin. Not the other lab.
+    # Only who may change it shares it: the author, their lead. Not the other lab.
     assert ben.post(f"/api/notes/{proto['id']}/shares", json={'target_type': 'lab', 'target': '2'}).status_code == 403
     assert olead.post(f"/api/notes/{proto['id']}/shares", json={'target_type': 'lab', 'target': '2'}).status_code == 403
     assert lead.get(f"/api/notes/{proto['id']}/shares").get_json()['can_share'] is True
@@ -534,8 +534,8 @@ def test_who_sees_whose_notebook_follows_the_lab_roles(as_user, world):
     assert not sees(ben, 'ana') and not sees(ben, 'zoe') and not sees(ana, 'lead')
     # Another lab's lab admin: none of this lab's.
     assert not any(sees(olead, who) for who in days)
-    # An administrator of the suite: all of them.
-    assert all(sees(boss, who) for who in days)
+    # An administrator of the suite, in no lab: none of them.
+    assert not any(sees(boss, who) for who in days)
 
     # The lists of notebooks say the same.
     assert {'ana', 'zoe', 'lead2'} <= {n['owner'] for n in _me(lead)['others']}

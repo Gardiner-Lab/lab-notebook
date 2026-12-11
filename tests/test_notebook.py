@@ -2,6 +2,7 @@
 
 import io
 import json
+import sqlite3
 from datetime import date
 
 
@@ -9,6 +10,17 @@ def _me(client):
     r = client.get('/api/me')
     assert r.status_code == 200, r.get_json()
     return r.get_json()
+
+
+def _lab_admin(world, username):
+    """Make them lab admin of their lab (the suite's lab_members, with lab_admin set)."""
+    conn = sqlite3.connect(world['paths']['suite'])
+    conn.executescript('CREATE TABLE IF NOT EXISTS lab_members (username TEXT, lab_id INTEGER, role TEXT, '
+                       'lab_admin INTEGER DEFAULT 0, joined_at TEXT, PRIMARY KEY (username, lab_id));'
+                       'INSERT OR IGNORE INTO lab_members SELECT username, lab_id, role, 0, rowid FROM members;')
+    conn.execute("UPDATE lab_members SET role = 'lab_lead', lab_admin = 1 WHERE username = ?", (username,))
+    conn.commit()
+    conn.close()
 
 
 def _page(client, parent, title='Page', content=None):
@@ -42,7 +54,7 @@ def test_starting_a_day_files_it_under_year_and_month(as_user):
     assert ana.post('/api/days', json={'date': '15/10/2026'}).status_code == 400
 
 
-def test_notebooks_are_private_except_to_the_lab_lead_and_admins(as_user):
+def test_notebooks_are_private_except_to_the_lab_lead(as_user):
     ana, ben, lead, boss, zoe = (as_user(u) for u in ('ana', 'ben', 'lead', 'boss', 'zoe'))
     day = ana.post('/api/days', json={'date': '2026-10-15'}).get_json()['note']
 
@@ -50,12 +62,13 @@ def test_notebooks_are_private_except_to_the_lab_lead_and_admins(as_user):
     assert zoe.get(f"/api/notes/{day['id']}").status_code == 403      # another lab
     seen = lead.get(f"/api/notes/{day['id']}")
     assert seen.status_code == 200 and seen.get_json()['note']['can_edit'] is False
-    assert boss.get(f"/api/notes/{day['id']}").status_code == 200
-    # Leads and admins read; only the owner writes.
+    # An administrator of the suite, in no lab: no more than anyone else.
+    assert boss.get(f"/api/notes/{day['id']}").status_code == 403
+    # Leads read; only the owner writes.
     assert lead.put(f"/api/notes/{day['id']}", json={'content': []}).status_code == 403
 
     assert [n['owner'] for n in _me(lead)['others']] == ['ana']
-    assert 'ana' in [n['owner'] for n in _me(boss)['others']]
+    assert _me(boss)['others'] == []
     assert _me(ben)['others'] == []
     assert _me(zoe)['others'] == []
 
@@ -129,7 +142,7 @@ def test_quick_edits_make_one_version(as_user):
     assert [r['number'] for r in revisions] == [2, 1], 'autosaves within minutes fold into one version'
 
 
-def test_the_protocol_library_is_shared_and_its_authors_keep_it(as_user):
+def test_the_protocol_library_is_shared_and_its_authors_keep_it(as_user, world):
     ana, ben, lead, zoe = (as_user(u) for u in ('ana', 'ben', 'lead', 'zoe'))
     library = _me(ana)['library']
     protocols = ana.get(f'/api/notes/{library}/children').get_json()['children']
@@ -149,10 +162,12 @@ def test_the_protocol_library_is_shared_and_its_authors_keep_it(as_user):
     assert zoe.put(f"/api/notes/{proto['id']}", json=edit).status_code == 403
     assert lead.put(f"/api/notes/{proto['id']}", json=edit).status_code == 200   # the author's lab lead
     assert ana.put(f"/api/notes/{proto['id']}", json={'title': 'Miniprep v2'}).status_code == 200
-    # Only admins change the protocol MoClo supplied.
+    # Only a lab admin changes the protocol MoClo supplied; not an administrator of the suite.
     moclo = protocols[1]['id']
     assert ana.put(f'/api/notes/{moclo}', json=edit).status_code == 403
-    assert as_user('boss').put(f'/api/notes/{moclo}', json={'title': 'MoClo Golden Gate assembly'}).status_code == 200
+    assert as_user('boss').put(f'/api/notes/{moclo}', json=edit).status_code == 403
+    _lab_admin(world, 'lead')
+    assert lead.put(f'/api/notes/{moclo}', json={'title': 'MoClo Golden Gate assembly'}).status_code == 200
 
 
 def test_a_protocol_goes_into_a_day_as_the_version_used(as_user):
@@ -198,7 +213,8 @@ def test_plasmids_to_link_follow_the_editors_rules(as_user):
     found = as_user('ana').get('/api/plasmids?q=pGFP').get_json()['plasmids']
     assert [p['id'] for p in found] == ['p1'] and found[0]['length'] == 400
     assert [p['id'] for p in as_user('ben').get('/api/plasmids').get_json()['plasmids']] == ['p1']
-    assert {p['id'] for p in as_user('boss').get('/api/plasmids').get_json()['plasmids']} == {'p1', 'p2'}
+    # An administrator of the suite in no lab: none of them.
+    assert as_user('boss').get('/api/plasmids').get_json()['plasmids'] == []
     # Shared means shared within the owner's labs: Zoe, in another lab, sees only her own.
     assert {p['id'] for p in as_user('zoe').get('/api/plasmids').get_json()['plasmids']} == {'p2'}
 
@@ -324,7 +340,7 @@ def test_the_protocol_list_and_favourites(as_user):
     assert ben.get('/api/favorites').get_json()['favorites'] == []
 
 
-def test_the_how_to_protocol_teaches_by_example(as_user):
+def test_the_how_to_protocol_teaches_by_example(as_user, world):
     ana = as_user('ana')
     found = ana.get('/api/protocols?q=how to write').get_json()['protocols']
     assert [p['title'] for p in found] == ['How to write a protocol (start here)']
@@ -333,11 +349,13 @@ def test_the_how_to_protocol_teaches_by_example(as_user):
     kinds = {c['kind'] for t in tables for c in t['columns']}
     assert kinds == {'text', 'number', 'formula', 'scaled', 'fill', 'check'}, 'every kind of column is shown'
     assert any(t['scale'] for t in tables) and any(b['type'] == 'steps' for b in note['content'])
-    assert note['can_edit'] is False and as_user('boss').get(f"/api/notes/{found[0]['id']}").get_json()['note']['can_edit']
+    assert note['can_edit'] is False and as_user('boss').get(f"/api/notes/{found[0]['id']}").get_json()['note']['can_edit'] is False
+    _lab_admin(world, 'lead')
+    assert as_user('lead').get(f"/api/notes/{found[0]['id']}").get_json()['note']['can_edit']
     # First in the library, and its marker label stays.
     assert ana.get('/api/protocols').get_json()['protocols'][0]['id'] == found[0]['id']
     seed = next(a for a in note['attributes'] if a['name'] == 'seed')
-    assert as_user('boss').delete(f"/api/attributes/{seed['id']}").status_code == 400
+    assert as_user('lead').delete(f"/api/attributes/{seed['id']}").status_code == 400
     # Found by what it teaches.
     assert found[0]['id'] in [n['id'] for n in ana.get('/api/search?q=master mix').get_json()['notes']]
 
@@ -415,11 +433,12 @@ def test_deleted_notes_can_be_brought_back(as_user):
     assert ana.get(f"/api/deleted/{project['id']}").get_json()['note']['content'][0]['html'] == '<p>plan</p>'
     assert ana.get('/api/search?q=gel').get_json()['notes'] == []
 
-    # Others: not ben; ana's lead reads notebooks but does not restore them; an admin can.
+    # Others: not ben; ana's lead reads notebooks but does not restore them; nor an administrator.
     assert ben.get('/api/deleted').get_json()['deleted'] == []
     assert ben.post(f"/api/deleted/{project['id']}/restore").status_code == 403
     assert lead.get('/api/deleted').get_json()['deleted'] == []
-    assert {d['title'] for d in boss.get('/api/deleted').get_json()['deleted']} == {'Project GFP', 'Blot'}
+    assert boss.get('/api/deleted').get_json()['deleted'] == []
+    assert boss.post(f"/api/deleted/{blot['id']}/restore").status_code == 403
 
     # Restoring the project brings the gel back with it, where it was; the blot stays deleted.
     r = ana.post(f"/api/deleted/{project['id']}/restore")
@@ -428,8 +447,8 @@ def test_deleted_notes_can_be_brought_back(as_user):
     assert kids == ['Gel']
     assert [d['title'] for d in ana.get('/api/deleted').get_json()['deleted']] == ['Blot']
 
-    # An admin restores the blot for ana: back under its project.
-    r = boss.post(f"/api/deleted/{blot['id']}/restore")
+    # Then the blot: back under its project.
+    r = ana.post(f"/api/deleted/{blot['id']}/restore")
     assert r.status_code == 200
     assert sorted(c['title'] for c in ana.get(f"/api/notes/{project['id']}/children").get_json()['children']) == ['Blot', 'Gel']
     assert ana.get('/api/deleted').get_json()['deleted'] == []
@@ -899,8 +918,9 @@ def test_a_supplied_protocol_is_brought_up_to_date_unless_the_lab_changed_it(as_
     assert 'A newer MoClo protocol' in content_of(updated) and updated['version'] > before['version']
 
     # Once a lab changes its copy, a later supplied version leaves it alone.
-    boss = as_user('boss')          # an admin may change a protocol supplied with the notebook
-    mine = boss.put(f'/api/notes/{moclo_id}',
+    _lab_admin(world, 'lead')
+    lead = as_user('lead')          # a lab admin may change a protocol supplied with the notebook
+    mine = lead.put(f'/api/notes/{moclo_id}',
                     json={'content': [{'type': 'text', 'html': '<p>Our own way</p>'}],
                           'base_version': updated['version']})
     assert mine.status_code == 200, mine.get_json()

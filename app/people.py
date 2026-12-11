@@ -7,6 +7,10 @@ request, and stripped from what the browser sends). Administrators are marked
 in the suite's account directory (MoClo's users table); labs, and who leads
 them, are in the suite's own database. Both are read, never written.
 
+An administrator of the suite manages accounts and access on the suite's
+dashboard; in the notebook they have no rights of their own. What they see
+and change follows their labs and their role in each, as for anyone else.
+
 Only run this behind the suite's proxy: reachable directly, anyone could set
 the header themselves.
 """
@@ -50,9 +54,13 @@ class Person:
         return {m['lab_id'] for m in self.labs if m.get('lab_id') and m['role'] == 'lab_lead'}
 
     @property
+    def is_lab_admin(self) -> bool:
+        """Lab admin of at least one of their labs (not the same as an administrator of the suite)."""
+        return any(rank(m) == 2 for m in self.labs)
+
+    @property
     def role(self) -> str:
-        if self.is_admin:
-            return 'admin'
+        """From their labs alone: being an administrator of the suite is not a role in the notebook."""
         return 'lab_lead' if self.lab_role == 'lab_lead' or any(m['role'] == 'lab_lead' for m in self.labs) \
             else 'member'
 
@@ -81,7 +89,8 @@ class Person:
         """
         May open this person's notebook (beyond what is shared): who sees whose.
 
-        - Themselves, and an administrator of the suite: always.
+        - Themselves: always. Being an administrator of the suite opens nothing: an
+          administrator sees others' notebooks only by their role in a lab, as anyone does.
         - A lab admin: everyone in a lab they are lab admin of, lab leads too, but not another lab
           admin: lab admins read each other's notebooks only where something is shared.
         - A lab lead: everyone in a lab they lead except a lab admin. A notebook is one thing, not
@@ -95,7 +104,7 @@ class Person:
         """
         if not username:
             return False
-        if username == self.username or self.is_admin:
+        if username == self.username:
             return True
         member = membership(username)
         if not member:

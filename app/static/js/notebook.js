@@ -2829,7 +2829,7 @@ const Shares = {
             el('td', { class: 'nowrap' }, el('button', { class: 'btn btn-secondary btn-sm', onclick: async () => {
               try { data = await api('DELETE', `/shares/${s.id}`); draw(); onChange?.(); toast(`No longer shared with ${s.label}`, 'success'); } catch (err) { toast(err.message, 'error'); }
             } }, 'Retract'))))))
-          : el('p', { class: 'hint' }, notebook ? 'Not shared: only its owner, the lab\'s lead and administrators see it.'
+          : el('p', { class: 'hint' }, notebook ? 'Not shared: only its owner and the lab\'s leads see it.'
             : page ? 'Not shared: only you (and your lab\'s lead) see it.' : 'Not shared: only its own lab sees it.'));
         const options = [
           ...(data.labs || []).map((lab) => ({ value: `lab:${lab.id}`, label: `${lab.name} (the whole lab)` })),
@@ -2844,7 +2844,7 @@ const Shares = {
               'every change by anyone shows for everyone, and the history keeps who changed what. ']
             : notebook
               ? 'Whoever it is shared with can open, search and export this notebook. Only its owner changes it. '
-              : 'The lab it is shared with can open, use, copy and export this protocol. Only its author, their lead and administrators change it. ',
+              : 'The lab it is shared with can open, use, copy and export this protocol. Only its author and their lead change it. ',
           'A share stays until it is retracted here.'),
           list,
           el('div', { class: 'form-row' }, select, el('button', { class: 'btn btn-primary btn-sm', onclick: async () => {
@@ -3139,7 +3139,7 @@ const App = {
     // What others share may have changed since the page was opened.
     try { this.me = await api('GET', '/me'); NB.names = this.me.names || {}; } catch { /* keep what we had */ }
     await Tree.mount(document.getElementById('treeMine'), this.me.notebook, { editable: true });
-    // A notebook's own buttons: export it whole, and share it (its lab's lead, or an admin).
+    // A notebook's own buttons: export it whole, and share it (its lab's lead).
     const actions = (nb) => [
       el('button', { class: 'tree-act', title: `Export ${who(nb.owner)}'s notebook`, onclick: (e) => {
         e.stopPropagation();
@@ -3172,7 +3172,7 @@ const App = {
         return node;
       })));
     }
-    document.getElementById('othersTitle').textContent = NB.person.role === 'admin' ? 'All notebooks' : 'My lab\'s notebooks';
+    document.getElementById('othersTitle').textContent = 'My lab\'s notebooks';
     if (this.note) Tree.markActive(this.note.id);
   },
 
@@ -4014,7 +4014,7 @@ const App = {
             build: (b) => b.append(el('p', {}, note.type === 'year' || note.type === 'month'
               ? 'It, and every day and page under it, go to Deleted, at the bottom of the left-hand side, '
               : 'It and the pages under it go to Deleted, at the bottom of the left-hand side, ',
-            'where you (or an administrator) can bring them back.'),
+            'where you can bring them back.'),
             dated ? el('p', { class: 'hint' }, 'Starting that date again later makes a new page. The old one can only come back once the new one is gone.') : null),
             buttons: [{ label: 'Cancel', kind: 'secondary' }, {
               label: 'Delete', kind: 'danger',
@@ -4136,7 +4136,7 @@ const App = {
           el('button', { class: 'btn btn-secondary btn-sm', title: 'Every protocol you can see, as a PDF or a Word document',
             onclick: () => Exports.open({ id: this.me.library, title: 'Protocol library', kind: 'notebook' }) }, '⤓ Export'))),
       el('p', { class: 'hint' }, 'Your lab\'s protocols, the ones other labs share with it, and those supplied with the notebook. ',
-        'Anyone can add a protocol; its author, their lab lead and administrators can change it, and share it with other labs (Share, on the protocol). ',
+        'Anyone can add a protocol; its author and their lab lead can change it, and share it with other labs (Share, on the protocol). ',
         'Star the ones you use most: they are listed on the left, and offered first when you add a protocol to a page.'),
       el('div', { class: 'library-filters' }, query, el('label', { class: 'checkbox' }, onlyFav, ' Favourites only')),
       list);
@@ -4156,9 +4156,7 @@ const App = {
       const { deleted } = await api('GET', '/deleted');
       put(box,
         el('div', { class: 'library-head' }, el('h1', {}, glyph('trash'), ' Deleted')),
-        el('p', { class: 'hint' }, NB.person.role === 'admin'
-          ? 'Everything deleted from any notebook or the protocol library. Restoring brings back what was deleted with it, to where it was.'
-          : 'What you deleted from your notebook, and protocols you may change. Restoring brings back what was deleted with it, to where it was.'),
+        el('p', { class: 'hint' }, 'What you deleted from your notebook, and protocols you may change. Restoring brings back what was deleted with it, to where it was.'),
         deleted.length ? el('table', { class: 'library-table deleted-table' }, el('tbody', {}, deleted.map((d) => el('tr', {},
           el('td', {}, el('div', { class: 'library-title' }, noteGlyph(d.type), ` ${d.title}`),
             el('div', { class: 'hint' },

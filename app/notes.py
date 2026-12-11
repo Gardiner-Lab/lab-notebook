@@ -6,10 +6,11 @@ Notes, where they sit, their attributes and their history, and who may do what.
                   other labs share with it, and those supplied with the notebook.
     A lab lead    may open the notebooks of their lab's members, and share them
                   with other labs or people, to read and export.
-    An admin      may open every notebook and protocol.
+    An administrator of the suite manages accounts, and has no rights here of
+                  their own: like anyone, they get what their labs' roles give.
     A protocol    belongs to its author's lab. It may be changed by whoever wrote
-                  it, their lab's lead, or an admin, and shared by them with
-                  other labs.
+                  it or their lab's lead (one every lab has, by a lab admin of
+                  any lab), and shared by them with other labs.
     A page        (or a day) may be shared by its owner with people and labs
                   of their chair group, to work on together: those it is shared
                   with read it and the pages under it, change them, add pages
@@ -20,7 +21,7 @@ Notes, where they sit, their attributes and their history, and who may do what.
                   shown there.
 
 A share lasts until it is retracted. A notebook is changed only by its owner,
-and those its pages are shared with; leads, admins and those a whole notebook
+and those its pages are shared with; its lab's leads and those a whole notebook
 is shared with read it. Every
 change to a note is kept as a revision (one person's edits within a few
 minutes of each other make one revision, as in Trilium), and any revision can
@@ -154,7 +155,7 @@ def _forget_shares() -> None:
 def _demo_sees(person: Person, note) -> bool:
     """
     The suite's teaching demo sees the demo's own: its labs' protocols, the ones supplied with the
-    notebook, and its people's notebooks; not a protocol a real lab or an administrator gave every
+    notebook, and its people's notebooks; not a protocol a real lab or someone in no lab gave every
     lab, nor anything a real lab or person shares with it.
     """
     seen = person.__dict__.get('_demo_seen')
@@ -174,7 +175,7 @@ def can_view(person: Person, note) -> bool:
     if getattr(person, 'in_demo', False) and not _demo_sees(person, note):
         return False
     if note['space'] == 'library':
-        if note['type'] == 'library' or person.is_admin:
+        if note['type'] == 'library':
             return True
         lab = note_lab(note)
         if lab is None or lab in person.lab_ids:
@@ -197,11 +198,15 @@ def can_edit(person: Person, note) -> bool:
         if note['type'] == 'library':
             return False
         author = note['created_by']
-        if person.is_admin or (author and author == person.username):
+        if author and author == person.username:
             return True
         lab = note_lab(note)
+        if lab is None:
+            # Every lab's (one supplied with the notebook, say): a lab admin of any lab looks after it,
+            # but not one of the teaching demo's, whose labs see every lab's protocols too.
+            return person.is_lab_admin and not getattr(person, 'in_demo', False)
         # The lead of the lab it belongs to.
-        return bool(author and lab and lab in person.led_lab_ids)
+        return bool(author and lab in person.led_lab_ids)
     if note['type'] == 'notebook':
         return False
     return note['owner'] == person.username or note['id'] in _shared_pages(person)
@@ -216,7 +221,7 @@ def can_add_under(person: Person, parent) -> bool:
             return True
         if parent['type'] == 'folder':
             # Into the lab's own folders (or every lab's), not into one another lab shares from.
-            return person.is_admin or note_lab(parent) is None or note_lab(parent) in person.lab_ids
+            return note_lab(parent) is None or note_lab(parent) in person.lab_ids
         return can_edit(person, parent)
     return parent['owner'] == person.username or parent['id'] in _shared_pages(person)
 
@@ -302,7 +307,7 @@ def get(person: Person, note_id: str) -> dict:
             'shared_in': [{**r, 'with': _share_labels(conn, r['id'])} for r in share_roots],
             'can_edit': can_edit(person, row),
             'can_delete': can_edit(person, row) and row['type'] not in ('notebook', 'library', 'task')
-                          and not (shared_root and row['owner'] != person.username and not person.is_admin),
+                          and not (shared_root and row['owner'] != person.username),
             'can_add': can_add_under(person, row),
             'can_share': can_share(person, row),
             'has_children': bool(conn.execute(
@@ -512,8 +517,8 @@ def library_root() -> str:
 
 def notebooks(person: Person) -> List[dict]:
     """
-    The notebooks this person may open besides their own: their lab's (or all,
-    for an admin), and those shared with them or their lab, marked shared.
+    The notebooks this person may open besides their own: those of their labs that their
+    role there opens to them, and those shared with them or their lab, marked shared.
     """
     with connect() as conn:
         rows = conn.execute("SELECT * FROM notes WHERE type = 'notebook' AND deleted_at IS NULL "
@@ -522,7 +527,7 @@ def notebooks(person: Person) -> List[dict]:
     gone = people_mod.archived()
     found = []
     for r in rows:
-        mine = (person.is_admin or person.is_lab_lead) and person.oversees(r['owner'])
+        mine = person.is_lab_lead and person.oversees(r['owner'])
         if mine or r['owner'] in shared:
             # Someone who left (archived) keeps their notebook, for their lab's leads.
             found.append({**summary(r), 'shared': not mine, 'can_share': can_share(person, r),
@@ -849,7 +854,7 @@ def delete(person: Person, note_id: str) -> None:
         if booked:
             raise ValueError(f'There is a booking on {booked}, so the notebook keeps its page: '
                              'cancel the booking in Booking first')
-        if row['owner'] != person.username and not person.is_admin and row['space'] == 'notebook' and any(
+        if row['owner'] != person.username and row['space'] == 'notebook' and any(
                 r == note_id for r, _ in _shared_with(person)['pages']):
             raise Forbidden('Only its owner can delete a page shared with you; you can delete the pages under it')
         going = _owned_subtree(conn, note_id, row['owner'])
@@ -870,9 +875,7 @@ def delete(person: Person, note_id: str) -> None:
 # --- deleted notes ---------------------------------------------------------------
 
 def _can_restore(person: Person, row) -> bool:
-    """Whoever could have deleted it, and administrators, for anything."""
-    if person.is_admin:
-        return True
+    """Whoever could have deleted it."""
     return can_edit(person, row)
 
 
@@ -1028,7 +1031,7 @@ def remove_placement(person: Person, branch_id: str) -> None:
             raise Forbidden('You cannot change this')
         # Those a page is shared with take it out of their own pages, not its owner's.
         if (note['space'] == 'notebook' and parent['owner'] == note['owner']
-                and person.username != note['owner'] and not person.is_admin):
+                and person.username != note['owner']):
             raise Forbidden("Only its owner takes a page out of their own notebook")
         if conn.execute('SELECT COUNT(*) FROM branches WHERE note_id = ?', (note['id'],)).fetchone()[0] < 2:
             raise ValueError('This is its only place: delete the note instead')
@@ -1210,7 +1213,7 @@ def protocols(person: Person, query: str = '') -> List[dict]:
                           'uses': uses.get(r['id'], 0), 'can_edit': can_edit(person, r),
                           'lab': names.get(lab) if lab else None,
                           # Seen here because another lab shares it.
-                          'shared': bool(lab and lab not in person.lab_ids and not person.is_admin),
+                          'shared': bool(lab and lab not in person.lab_ids),
                           'shares': share_counts.get(r['id'], 0)})
     return found
 
@@ -1300,16 +1303,16 @@ def _home_lab(note) -> Optional[str]:
 
 def can_share(person: Person, note) -> bool:
     """
-    A notebook: its lab's lead, or an admin. A protocol (or a page in the
-    library): whoever may change it, unless it is every lab's already. A page
-    or a day of a notebook: its owner, or an admin.
+    A notebook: a lead (or lab admin) of its lab who may open it. A protocol (or a page in
+    the library): whoever may change it, unless it is every lab's already. A page or a day
+    of a notebook: its owner.
     """
     if note['type'] == 'notebook':
-        return person.is_admin or (person.is_lab_lead and person.oversees(note['owner']))
+        return person.is_lab_lead and person.oversees(note['owner'])
     if note['space'] == 'library' and note['type'] not in ('library', 'folder'):
         return can_edit(person, note) and note_lab(note) is not None
     if note['space'] == 'notebook' and note['type'] in SHARED_PAGE_TYPES:
-        return person.is_admin or note['owner'] == person.username
+        return note['owner'] == person.username
     return False
 
 
@@ -1351,7 +1354,7 @@ def _shareable(conn, person: Person, note_id: str):
         raise Forbidden('This notebook is not yours to open')
     if not can_share(person, row):
         if row['type'] == 'notebook':
-            raise Forbidden("Only the lab's lead or an administrator can share a notebook")
+            raise Forbidden("Only the lab's lead can share a notebook")
         if row['space'] == 'library' and row['type'] not in ('library', 'folder') and note_lab(row) is None:
             raise ValueError('Every lab can use this protocol already')
         if _is_page(row):

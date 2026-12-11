@@ -5,6 +5,18 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- **An administrator of the suite no longer sees everyone's work.** The administrator's job is accounts:
+  creating them, resetting passwords and putting people in labs. In the notebook an administrator is now
+  like anyone else: they see their own notebook, what is shared with them, and in each lab they belong to
+  exactly what their role there gives (member, lab lead or lab admin). An administrator in no lab sees only
+  their own work. They no longer read, list, search, export, change, delete or restore other people's
+  notebooks, pages, protocols, projects or deleted pages, and the editor's plasmids offered for links follow
+  the same rule. The sidebar no longer offers an administrator "All notebooks", nor the Deleted list
+  "everything deleted from any notebook".
+- **The protocols supplied with the notebook** (those every lab has) are now changed by a lab admin of any lab,
+  instead of by an administrator.
+
 ## [0.42.1] - 2026-12-10
 
 ### Fixed

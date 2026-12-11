@@ -77,27 +77,25 @@ def is_member(conn, person: Person, project_id: str) -> bool:
 
 
 def _open(conn, person: Person, project_id: str):
-    """A project they may open and change: they are a member (an administrator opens any)."""
+    """A project they may open and change: they are a member."""
     row = _project(conn, project_id)
-    if not (is_member(conn, person, project_id) or person.is_admin):
+    if not is_member(conn, person, project_id):
         raise notes.Forbidden('You are not a member of this project')
     return row
 
 
 def _owned(conn, person: Person, project_id: str):
     row = _open(conn, person, project_id)
-    if row['owner'] != person.username and not person.is_admin:
+    if row['owner'] != person.username:
         raise notes.Forbidden('Only whoever set up the project changes this')
     return row
 
 
 def can_view_note(person: Person, note) -> bool:
-    """A task's page: the project's members (and administrators)."""
+    """A task's page: the project's members."""
     project_id = note['project']
     if not project_id:
         return False
-    if person.is_admin:
-        return True
     with connect() as conn:
         return is_member(conn, person, project_id) and bool(
             conn.execute('SELECT 1 FROM projects WHERE id = ? AND deleted_at IS NULL', (project_id,)).fetchone())
@@ -111,12 +109,12 @@ def invitable(person: Person, project_id: Optional[str] = None) -> List[str]:
 # --- projects ------------------------------------------------------------------------------
 
 def mine(person: Person) -> List[dict]:
-    """The projects they are a member of (every project, for an administrator), with their span and progress."""
+    """The projects they are a member of, with their span and progress."""
     with connect() as conn:
         rows = conn.execute(
-            'SELECT * FROM projects WHERE deleted_at IS NULL AND (? OR id IN '
-            '(SELECT project_id FROM project_members WHERE username = ?)) ORDER BY title COLLATE NOCASE',
-            (1 if person.is_admin else 0, person.username)).fetchall()
+            'SELECT * FROM projects WHERE deleted_at IS NULL AND id IN '
+            '(SELECT project_id FROM project_members WHERE username = ?) ORDER BY title COLLATE NOCASE',
+            (person.username,)).fetchall()
         found = []
         for r in rows:
             span = conn.execute('SELECT MIN(sched_start) AS s, MAX(sched_end) AS e, COUNT(*) AS n, '
@@ -181,7 +179,7 @@ def remove_member(person: Person, project_id: str, username: str) -> Optional[di
     """The owner takes someone off the project; anyone may leave it. The owner stays."""
     with connect() as conn:
         row = _open(conn, person, project_id)
-        if username != person.username and row['owner'] != person.username and not person.is_admin:
+        if username != person.username and row['owner'] != person.username:
             raise notes.Forbidden('Only whoever set up the project takes people off it')
         if username == row['owner']:
             raise ValueError('Whoever set up the project stays on it')
@@ -233,7 +231,7 @@ def get(person: Person, project_id: str) -> dict:
                              'start': min(starts) if starts else None, 'end': max(ends) if ends else None,
                              'tasks': len(leaves), 'done': sum(1 for t in leaves if t['done_on'])})
         return {'id': row['id'], 'title': row['title'], 'description': row['description'], 'owner': row['owner'],
-                'members': _members(conn, project_id), 'can_manage': row['owner'] == person.username or person.is_admin,
+                'members': _members(conn, project_id), 'can_manage': row['owner'] == person.username,
                 'workpackages': packages, 'tasks': tasks, 'today': _today().isoformat()}
 
 
