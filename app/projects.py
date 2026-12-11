@@ -3,7 +3,8 @@ Projects: work packages, tasks and subtasks, what waits for what, and the schedu
 
     A project   has members, invited by whoever set it up (its owner): anyone with an account in
                 Trellis Tools. Every member adds and changes its work packages and tasks; the owner
-                also renames it, invites and removes members, and deletes it.
+                also renames it, invites and removes members, and deletes it. Once the owner has left
+                (archived in the suite), a lab admin of a lab they were in does this instead.
     A work package
                 groups a project's tasks. Its dates are those of its tasks.
     A task      belongs to a work package and may have subtasks (a task with subtasks spans them).
@@ -76,17 +77,38 @@ def is_member(conn, person: Person, project_id: str) -> bool:
                              (project_id, person.username)).fetchone())
 
 
+def _left_to(person: Person) -> set:
+    """
+    The people who have left (archived in the suite) whose projects this person now manages: a project
+    has no lab, so once whoever set it up has left, a lab admin of a lab they were in looks after it.
+    Lab admin of that lab, not a lab lead, nor an administrator of the suite (that gives nothing here).
+    """
+    mine = {m['lab_id'] for m in person.labs if m.get('lab_id') and people_mod.rank(m) == 2}
+    if not mine:
+        return set()
+    gone = people_mod.archived()
+    if not gone:
+        return set()
+    return {u for u, m in people_mod.memberships().items()
+            if u in gone and u != person.username and mine & {x.get('lab_id') for x in m.get('labs', [])}}
+
+
+def can_manage(person: Person, row) -> bool:
+    """Whoever set it up; once they have left, a lab admin of a lab they were in."""
+    return row['owner'] == person.username or row['owner'] in _left_to(person)
+
+
 def _open(conn, person: Person, project_id: str):
-    """A project they may open and change: they are a member."""
+    """A project they may open and change: they are a member, or manage it for someone who has left."""
     row = _project(conn, project_id)
-    if not is_member(conn, person, project_id):
+    if not (is_member(conn, person, project_id) or can_manage(person, row)):
         raise notes.Forbidden('You are not a member of this project')
     return row
 
 
 def _owned(conn, person: Person, project_id: str):
     row = _open(conn, person, project_id)
-    if row['owner'] != person.username:
+    if not can_manage(person, row):
         raise notes.Forbidden('Only whoever set up the project changes this')
     return row
 
@@ -97,8 +119,8 @@ def can_view_note(person: Person, note) -> bool:
     if not project_id:
         return False
     with connect() as conn:
-        return is_member(conn, person, project_id) and bool(
-            conn.execute('SELECT 1 FROM projects WHERE id = ? AND deleted_at IS NULL', (project_id,)).fetchone())
+        row = conn.execute('SELECT * FROM projects WHERE id = ? AND deleted_at IS NULL', (project_id,)).fetchone()
+        return bool(row) and (is_member(conn, person, project_id) or can_manage(person, row))
 
 
 def invitable(person: Person, project_id: Optional[str] = None) -> List[str]:
@@ -109,12 +131,14 @@ def invitable(person: Person, project_id: Optional[str] = None) -> List[str]:
 # --- projects ------------------------------------------------------------------------------
 
 def mine(person: Person) -> List[dict]:
-    """The projects they are a member of, with their span and progress."""
+    """The projects they are a member of, and those they manage for someone who left, with their span and progress."""
+    left = sorted(_left_to(person))
     with connect() as conn:
+        theirs = f" OR owner IN ({','.join('?' * len(left))})" if left else ''
         rows = conn.execute(
-            'SELECT * FROM projects WHERE deleted_at IS NULL AND id IN '
-            '(SELECT project_id FROM project_members WHERE username = ?) ORDER BY title COLLATE NOCASE',
-            (person.username,)).fetchall()
+            'SELECT * FROM projects WHERE deleted_at IS NULL AND (id IN '
+            f'(SELECT project_id FROM project_members WHERE username = ?){theirs}) ORDER BY title COLLATE NOCASE',
+            (person.username, *left)).fetchall()
         found = []
         for r in rows:
             span = conn.execute('SELECT MIN(sched_start) AS s, MAX(sched_end) AS e, COUNT(*) AS n, '
@@ -179,7 +203,7 @@ def remove_member(person: Person, project_id: str, username: str) -> Optional[di
     """The owner takes someone off the project; anyone may leave it. The owner stays."""
     with connect() as conn:
         row = _open(conn, person, project_id)
-        if username != person.username and row['owner'] != person.username:
+        if username != person.username and not can_manage(person, row):
             raise notes.Forbidden('Only whoever set up the project takes people off it')
         if username == row['owner']:
             raise ValueError('Whoever set up the project stays on it')
@@ -231,7 +255,7 @@ def get(person: Person, project_id: str) -> dict:
                              'start': min(starts) if starts else None, 'end': max(ends) if ends else None,
                              'tasks': len(leaves), 'done': sum(1 for t in leaves if t['done_on'])})
         return {'id': row['id'], 'title': row['title'], 'description': row['description'], 'owner': row['owner'],
-                'members': _members(conn, project_id), 'can_manage': row['owner'] == person.username,
+                'members': _members(conn, project_id), 'can_manage': can_manage(person, row),
                 'workpackages': packages, 'tasks': tasks, 'today': _today().isoformat()}
 
 

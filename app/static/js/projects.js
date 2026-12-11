@@ -356,7 +356,8 @@ const Projects = {
         const select = el('select', { class: 'share-select' }, el('option', { value: '' }, 'Invite someone…'),
           invitable.filter((u) => !project.members.includes(u)).map((u) => el('option', { value: u }, who(u))));
         body.append(el('p', { class: 'hint' }, 'Members open the project, add and change its work packages and tasks, write on the tasks\' pages, ',
-          'and put tasks on meeting agendas and days of their notebook. ', project.can_manage ? 'Only you rename, invite to and delete the project.' : ''),
+          'and put tasks on meeting agendas and days of their notebook. ', project.can_manage ? (project.owner === NB.person.username ? 'Only you rename, invite to and delete the project.'
+            : `${who(project.owner)}, who set it up, has left: as a lab admin of their lab you rename, invite to and delete it.`) : ''),
         list,
         project.can_manage ? el('div', { class: 'form-row' }, select, el('button', { class: 'btn btn-primary btn-sm', onclick: async () => {
           if (!select.value) return;

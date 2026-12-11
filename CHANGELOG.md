@@ -16,6 +16,10 @@ and the project uses [semantic versioning](https://semver.org/).
   "everything deleted from any notebook".
 - **The protocols supplied with the notebook** (those every lab has) are now changed by a lab admin of any lab,
   instead of by an administrator.
+- **A project whose owner has left is looked after by their lab admin.** A project belongs to no lab, so
+  once whoever set it up has left, a lab admin of a lab they were in can open it, rename it, invite people
+  to it, take people off it and delete it, and finds it under Projects. A lab admin of another lab cannot,
+  nor an administrator, nor anyone while the owner is still here.
 
 ## [0.42.1] - 2026-12-10
 

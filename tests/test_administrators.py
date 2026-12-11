@@ -166,3 +166,45 @@ def test_a_lab_admin_looks_after_the_protocols_supplied_with_the_notebook(as_use
     assert as_user('adml').put(f"/api/notes/{moclo['id']}", json={'title': 'x'}).status_code == 403   # a lab lead
     assert lead.put(f"/api/notes/{moclo['id']}", json={'title': 'MoClo Golden Gate assembly'}).status_code == 200
     assert olead.get(f"/api/notes/{moclo['id']}").get_json()['note']['can_edit'] is True
+
+
+def test_a_project_whose_owner_has_left_is_managed_by_a_lab_admin_of_their_lab(as_user, world):
+    _labs(world)
+    w = _work(as_user)
+    pid = w['project']['id']
+    lead, olead, boss, adml = as_user('lead'), as_user('olead'), as_user('boss'), as_user('adml')
+
+    # While ana, who set it up, is still here: not even her lab's lab admin manages it.
+    assert lead.get('/api/projects').get_json()['projects'] == []
+    assert lead.get(f'/api/projects/{pid}').status_code == 403
+    assert lead.put(f'/api/projects/{pid}', json={'title': 'Mine'}).status_code == 403
+    assert lead.delete(f'/api/projects/{pid}/members/ben').status_code == 403
+
+    conn = sqlite3.connect(world['paths']['suite'])
+    conn.executescript("CREATE TABLE archived (username TEXT PRIMARY KEY, archived_at TEXT, archived_by TEXT);"
+                       "INSERT INTO archived VALUES ('ana', '2026-12-01T10:00:00Z', 'lead');")
+    conn.commit()
+    conn.close()
+
+    # Another lab's lab admin, an administrator in no lab and a lab lead of her lab: still nothing.
+    for other in (olead, boss, adml):
+        assert other.get('/api/projects').get_json()['projects'] == []
+        assert other.get(f'/api/projects/{pid}').status_code == 403
+        assert other.put(f'/api/projects/{pid}', json={'title': 'Mine'}).status_code == 403
+        assert other.post(f'/api/projects/{pid}/members', json={'username': 'zoe'}).status_code == 403
+        assert other.delete(f'/api/projects/{pid}/members/ben').status_code == 403
+        assert other.delete(f'/api/projects/{pid}').status_code == 403
+
+    # Her lab's lab admin: finds it, sees it, renames it, invites and takes people off, deletes it.
+    listed = lead.get('/api/projects').get_json()['projects']
+    assert [p['id'] for p in listed] == [pid] and listed[0]['member'] is False
+    seen = lead.get(f'/api/projects/{pid}')
+    assert seen.status_code == 200 and seen.get_json()['project']['can_manage'] is True
+    assert lead.put(f'/api/projects/{pid}', json={'title': 'Petunia CRISPR (handed over)'}).status_code == 200
+    r = lead.post(f'/api/projects/{pid}/members', json={'username': 'zoe'})
+    assert r.status_code == 201 and 'zoe' in r.get_json()['project']['members']
+    r = lead.delete(f'/api/projects/{pid}/members/ben')
+    assert r.status_code == 200 and 'ben' not in r.get_json()['project']['members']
+    assert lead.delete(f'/api/projects/{pid}/members/ana').status_code == 400   # whoever set it up stays on it
+    assert lead.delete(f'/api/projects/{pid}').status_code in (200, 204)
+    assert lead.get(f'/api/projects/{pid}').status_code == 404
