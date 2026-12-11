@@ -3359,6 +3359,16 @@ const App = {
     Blocks.renderList(note.content, blocks, ctx);
 
     this._blocks = { blocks, ctx };
+    // The box being worked in (the last one clicked or typed into) is highlighted, and the
+    // "Add:" bar under the page puts what it adds straight after it rather than at the foot.
+    this._current = null;
+    if (editable) {
+      blocks.addEventListener('focusin', (e) => {
+        const top = [...blocks.children].find((c) => c.contains(e.target));
+        if (top?.dataset.block) this.markCurrent(blocks, top.dataset.block);
+      });
+      new MutationObserver(() => this.markCurrent(blocks, this._current)).observe(blocks, { childList: true });
+    }
     put(box, crumbs, el('div', { class: 'note-head' }, title), meta, this.attributeBar(note), this.bookingsPanel(note),
       this.meetingPanel(note), Projects.taskPanel(note), blocks, editable ? this.insertBar(note, blocks, ctx) : null, note.has_children ? this.childCards(note) : null,
       this.attachmentPanel(note), this.linksPanel(note));
@@ -3454,9 +3464,27 @@ const App = {
    * `done` is called once something has been added, so the menu that opened
    * this bar can close itself.
    */
+  /** Highlight the top-level box `id` as the one being worked in (none when it is gone), and say so on the bar. */
+  markCurrent(blocks, id) {
+    const here = id ? [...blocks.children].find((c) => c.dataset.block === id) : null;
+    this._current = here ? id : null;
+    for (const c of blocks.children) {
+      const on = c === here;
+      if (c.classList.contains('is-current') !== on) c.classList.toggle('is-current', on);
+    }
+    const where = blocks.parentElement?.querySelector(':scope > .insert-bar .insert-where');
+    if (where) where.textContent = here ? 'Add below the highlighted box:' : 'Add:';
+  },
+
   insertBar(note, blocks, ctx, at = null, done = null) {
     const add = (block) => {
-      if (at === null) {
+      // From the bar under the page: straight after the box being worked in, when there is one.
+      const current = at === null && this._current && blocks === this._blocks?.blocks
+        ? note.content.findIndex((b) => b.id === this._current) : -1;
+      if (current >= 0) {
+        note.content.splice(current + 1, 0, block);
+        this._current = block.id;
+      } else if (at === null) {
         // Above the waste disposal box, which stays at the foot of the page.
         const foot = note.content.findIndex(isDisposalBox);
         if (foot >= 0) note.content.splice(foot, 0, block); else note.content.push(block);
@@ -3482,7 +3510,7 @@ const App = {
       blocks.querySelector(`[data-block="${block.id}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     };
     return el('div', { class: 'insert-bar' },
-      el('span', { class: 'hint' }, 'Add:'),
+      el('span', { class: at === null ? 'hint insert-where' : 'hint' }, 'Add:'),
       el('button', { class: 'btn btn-secondary btn-sm', title: 'A block of text, to type or paste into',
         onclick: () => add({ id: newId(), type: 'text', html: '' }) }, '¶ Text'),
       el('button', { class: 'btn btn-secondary btn-sm',
@@ -3835,7 +3863,8 @@ const App = {
     for (const a of note.attributes) {
       // The notebook's own bookkeeping: which version of a supplied protocol this is. It says
       // nothing to anyone reading the protocol, so it is not shown.
-      if (a.name === 'seedVersion') continue;
+      // Likewise where an eLabJournal protocol came from (its intro links to it there).
+      if (['seedVersion', 'elabProtocol', 'elabFingerprint', 'elabFolder'].includes(a.name)) continue;
       // A day's or month's own label shown day-first (30-10-2026, 10-2026); it is kept as it is (2026-10-30).
       const shown = ['dateNote', 'monthNote', 'weekNote'].includes(a.name) && /^\d{4}-\d\d(-\d\d)?$/.test(a.value || '')
         ? a.value.split('-').reverse().join('-') : a.value;
@@ -3966,6 +3995,142 @@ const App = {
     return parts.length ? el('footer', { class: 'links-panel' }, parts) : null;
   },
 
+  /**
+   * Notes exported from another program, put under `parent` with their folders kept
+   * (app/importing.py). The person exports them first; this only takes the files.
+   */
+  importNotes(parent) {
+    const send = async (files, paths, close) => {
+      if (!files.length) return;
+      const form = new FormData();
+      files.forEach((f, i) => { form.append('file', f, f.name); form.append('path', paths[i] || f.name); });
+      const status = document.getElementById('importStatus');
+      status.replaceChildren(el('span', { class: 'hint' }, `Importing ${files.length} file${files.length > 1 ? 's' : ''}…`));
+      try {
+        const res = await fetch(url(`/api/notes/${parent.id}/import`), { method: 'POST', body: form, credentials: 'same-origin' });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || (res.status === 413 ? 'Too large to send at once: import it in parts' : `${res.status} ${res.statusText}`));
+        close();
+        Tree.expanded.add(parent.id); Tree.expanded.add(data.root); Tree.remember();
+        await this.reloadTrees();
+        this.open(data.root);
+        const n = (k, word) => `${data[k]} ${word}${data[k] === 1 ? '' : 's'}`;
+        toast(`Imported ${n('pages', 'page')} in ${n('folders', 'folder')}, with ${n('attachments', 'file')}`
+          + (data.skipped.length ? `; skipped: ${data.skipped.slice(0, 3).join(', ')}${data.skipped.length > 3 ? '…' : ''}` : ''), 'success', 8000);
+      } catch (err) {
+        status.replaceChildren(el('div', { class: 'alert alert-error', text: err.message }));
+      }
+    };
+    modal({
+      title: `Import notes under “${parent.title}”`,
+      wide: true,
+      build: (body, close) => {
+        const pickFiles = el('input', { type: 'file', multiple: true, hidden: true,
+          accept: '.zip,.md,.markdown,.txt,.html,.htm,.enex',
+          onchange: (e) => send([...e.target.files], [], close) });
+        const pickFolder = el('input', { type: 'file', multiple: true, hidden: true, webkitdirectory: true,
+          onchange: (e) => { const files = [...e.target.files]; send(files, files.map((f) => f.webkitRelativePath), close); } });
+        body.append(
+          el('p', {}, 'Bring in notes you exported from another program. Each note becomes a page, each folder a folder, '
+            + 'and pictures and files in them are attached where they were. Everything goes into one new folder here, '
+            + 'so an import you do not want is removed in one go.'),
+          el('ul', { class: 'hint' },
+            el('li', {}, el('b', {}, 'Apple Notes: '), 'export your notes as Markdown or HTML, for example with an app such as Exporter, which keeps the folders; then choose the folder or a zip of it.'),
+            el('li', {}, el('b', {}, 'Evernote: '), 'export notebooks as .enex files (File › Export Notes); each becomes a folder.'),
+            el('li', {}, el('b', {}, 'Markdown, HTML or text: '), 'Obsidian, Bear, Joplin and the like: choose the files, the folder, or a zip.')),
+          el('div', { class: 'btn-group' },
+            el('button', { class: 'btn btn-sm', type: 'button', onclick: () => pickFolder.click() }, glyph('folder'), ' Choose a folder…'),
+            el('button', { class: 'btn btn-sm btn-secondary', type: 'button', onclick: () => pickFiles.click() }, glyph('attach'), ' Choose files or a zip…')),
+          pickFiles, pickFolder,
+          el('div', { id: 'importStatus', style: 'margin-top:.6rem' }));
+      },
+      buttons: [{ label: 'Close', kind: 'secondary' }],
+    });
+  },
+
+  /**
+   * The protocols in the lab's eLabJournal, to choose which to bring into the library (app/elab.py).
+   * Nothing is imported or kept in step on its own: only what is ticked here, when asked. One already
+   * in the library is marked, and ticking it brings that copy up to date rather than adding another.
+   */
+  async importElab() {
+    let close = () => {};
+    const list = el('div', { class: 'elab-list' }, el('span', { class: 'spin' }));
+    const status = el('div', { style: 'margin-top:.6rem' });
+    const go = el('button', { class: 'btn btn-sm', type: 'button', disabled: true }, 'Import');
+    const search = el('input', { type: 'search', placeholder: 'Search by name, description or category', class: 'elab-search' });
+    modal({
+      title: 'Import protocols from eLabJournal',
+      wide: true,
+      build: (body, done) => {
+        close = done;
+        body.append(
+          el('p', { class: 'hint' }, 'The protocols in your lab\'s eLabJournal. Tick the ones you want in the library: '
+            + 'they are copied once, as they are now, and are not kept in step with eLab. One already here is marked; '
+            + 'ticking it updates that copy from eLab (its earlier version stays in its history).'),
+          search, list, status, el('div', { class: 'btn-group', style: 'margin-top:.6rem' }, go));
+      },
+      buttons: [{ label: 'Close', kind: 'secondary' }],
+    });
+    let data;
+    try { data = await api('GET', '/elab/protocols'); } catch (err) {
+      list.replaceChildren(el('div', { class: 'alert alert-error', text: err.message }));
+      return;
+    }
+    if (!data.connected) {
+      list.replaceChildren(el('div', { class: 'alert alert-warning' }, 'Your lab is not connected to eLabJournal. '
+        + 'A lab admin connects it once in Lab Stocks (Connect to eLabJournal); the same connection is used here.'));
+      return;
+    }
+    const chosen = new Set();
+    const count = () => {
+      go.disabled = !chosen.size;
+      go.textContent = chosen.size ? `Import ${chosen.size} protocol${chosen.size > 1 ? 's' : ''}` : 'Import';
+    };
+    const draw = () => {
+      const q = search.value.trim().toLowerCase();
+      const shown = data.protocols.filter((p) => !q || `${p.name} ${p.description} ${p.category}`.toLowerCase().includes(q));
+      const groups = new Map();
+      for (const p of shown) {
+        const g = p.category || 'Uncategorised';
+        if (!groups.has(g)) groups.set(g, []);
+        groups.get(g).push(p);
+      }
+      list.replaceChildren(...(shown.length ? [...groups].map(([g, ps]) => el('div', { class: 'elab-group' },
+        el('div', { class: 'elab-cat' }, `${g} (${ps.length})`),
+        ps.map((p) => el('label', { class: `elab-row${p.note ? ' is-here' : ''}` },
+          el('input', { type: 'checkbox', checked: chosen.has(p.id),
+            onchange: (e) => { if (e.target.checked) chosen.add(p.id); else chosen.delete(p.id); count(); } }),
+          el('span', { class: 'elab-name' }, p.name,
+            p.description ? el('span', { class: 'hint' }, ` — ${p.description}`) : null),
+          el('span', { class: 'hint elab-meta' }, `${p.steps} step${p.steps === 1 ? '' : 's'}`),
+          p.note ? el('a', { class: 'elab-here', href: '#', title: 'Already in the library: open it',
+            onclick: (e) => { e.preventDefault(); close(); this.open(p.note); } }, 'in the library') : null))))
+        : [el('p', { class: 'hint' }, 'No protocol matches.')]));
+    };
+    search.addEventListener('input', draw);
+    draw();
+    count();
+    go.onclick = async () => {
+      go.disabled = true;
+      status.replaceChildren(el('span', { class: 'hint' }, 'Importing from eLabJournal…'));
+      try {
+        const res = await api('POST', '/elab/import', { ids: [...chosen] });
+        close();
+        Tree.expanded.add(res.folder); Tree.remember();
+        await this.reloadTrees();
+        const ids = Object.values(res.notes);
+        if (ids.length === 1) this.open(ids[0]); else this.open(res.folder);
+        const parts = [res.added && `${res.added} added`, res.updated && `${res.updated} updated`].filter(Boolean);
+        toast(`eLabJournal: ${parts.join(', ') || 'nothing changed'}${res.skipped.length ? `; skipped ${res.skipped.join(', ')}` : ''}`,
+          'success', 7000);
+      } catch (err) {
+        go.disabled = false;
+        status.replaceChildren(el('div', { class: 'alert alert-error', text: err.message }));
+      }
+    };
+  },
+
   moreMenu() {
     const note = this.note;
     modal({
@@ -4006,6 +4171,16 @@ const App = {
           close();
           this.newNote(note.space === 'library' ? 'library' : 'mine', note.id, note.space === 'library' ? 'protocol' : 'page');
         } }, note.space === 'library' ? '＋ New protocol in this folder' : '＋ New page under this one') : null,
+        note.can_add && note.space !== 'library' ? el('button', { class: 'menu-item', onclick: () => {
+          close();
+          this.importNotes(note);
+        } }, '⤒ Import notes here…', el('div', { class: 'hint' },
+          'From Apple Notes, Evernote, Markdown or HTML, with their folders kept.')) : null,
+        note.space === 'library' ? el('button', { class: 'menu-item', onclick: () => {
+          close();
+          this.importElab();
+        } }, '⤒ Import protocols from eLabJournal…', el('div', { class: 'hint' },
+          'Choose which of your lab\'s eLab protocols to copy into the library.')) : null,
         note.can_delete ? el('button', { class: 'menu-item danger', onclick: () => {
           close();
           const dated = ['day', 'month', 'year'].includes(note.type);

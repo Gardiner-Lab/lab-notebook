@@ -122,6 +122,8 @@ input.note-title:focus { outline: none; border-bottom: 2px solid var(--accent-so
 .block { position: relative; background: var(--card); border: 1px solid var(--border); border-radius: .5rem; padding: .7rem .9rem; }
 .block-text { border-color: transparent; background: none; padding: .2rem .9rem; }
 .block-text:hover, .block-text:focus-within { border-color: var(--border); background: var(--card); }
+/* The box being worked in: what the "Add:" bar under the page adds goes straight after it. */
+.block.is-current { background: var(--card); border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .block-gutter {
     position: absolute; right: .3rem; top: .3rem; display: flex; gap: .1rem; opacity: 0; transition: opacity .1s;
 }
@@ -754,3 +756,13 @@ span.task-priority { cursor: default; }
 .m3d-saved { margin-top: .5rem; display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; }
 .m3d-saved a.btn { text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 @media (max-width: 640px) { .m3d-help { display: none; } .m3d-panel { top: auto; bottom: 3.6rem; } }
+
+/* Importing protocols from eLabJournal: the lab's protocols by category, to tick. */
+.elab-search { width: 100%; margin-bottom: .5rem; }
+.elab-list { max-height: 55vh; overflow-y: auto; border: 1px solid var(--border); border-radius: .5rem; padding: .3rem .6rem; }
+.elab-cat { font-weight: 600; margin: .6rem 0 .2rem; }
+.elab-row { display: flex; align-items: baseline; gap: .5rem; padding: .2rem 0; cursor: pointer; }
+.elab-name { flex: 1; min-width: 0; }
+.elab-meta { white-space: nowrap; }
+.elab-here { white-space: nowrap; font-size: .85rem; }
+.elab-row.is-here .elab-name { color: var(--muted, inherit); }

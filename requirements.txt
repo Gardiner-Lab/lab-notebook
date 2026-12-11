@@ -4,6 +4,9 @@ Flask==3.0.3
 # Cleaning the rich text people write, so a notebook cannot carry scripts
 nh3==0.2.18
 
+# Importing notes from Markdown (Apple Notes, Obsidian, Bear... exports)
+Markdown==3.7
+
 # Exports: PDFs laid out from HTML (needs Pango, see the Dockerfile), attached
 # PDFs placed into them, Word documents, and PDF pages as pictures for Word
 weasyprint==62.3

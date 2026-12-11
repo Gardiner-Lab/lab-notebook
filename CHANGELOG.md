@@ -4,6 +4,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
+### Added
+- **Protocols come over from eLabJournal.** In the protocol library, "Import protocols from eLabJournal…"
+  lists the protocols your lab's eLabJournal holds, by category and searchable, to tick and import. It uses
+  the connection the lab already made in Lab Stocks (Connect to eLabJournal), and only ever reads from eLab.
+  Each protocol lands in your lab's library under "eLabJournal" › its eLab category. A short step becomes an
+  item to tick off, a longer one a heading with its text and tables. eLab's variables show at their first
+  choice, with a table of them all at the end. A link to another eLab protocol becomes a link to it here once
+  that one is imported too. Pictures link to the protocol in eLab, because an API token cannot fetch them.
+  Importing a protocol again brings it up to date in place, and its history keeps the earlier version.
+- **Notes come over from other programs, with their folders kept.** "Import notes here…" on a page takes
+  Markdown, HTML and text files, and Evernote exports (.enex). That covers Apple Notes, Obsidian, Bear,
+  Joplin and the like, once exported. You can upload loose files, a .zip, or a whole folder at once.
+  Folders become folder pages with their notes under them. Pictures and files a note refers to are attached
+  to its page and shown where they were, and tables become the notebook's tables. Everything lands in one new
+  folder under the page you chose, so deleting that folder undoes an import that went wrong.
+
+### Changed
+- **The "Add:" bar under a page adds straight after the box you are working in.** The last box you clicked
+  or typed into is highlighted, and the bar says "Add below the highlighted box:". With no box highlighted,
+  it adds at the foot of the page as before.
 
 ## [0.43.0] - 2026-12-11
 ### Changed

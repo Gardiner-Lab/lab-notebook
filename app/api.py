@@ -8,7 +8,7 @@ from urllib.parse import quote
 
 from flask import Blueprint, Response, jsonify, request, send_file
 
-from app import attachments, exporting, meetings, notes, people, projects, sources, todos, viewer
+from app import attachments, elab, exporting, importing, meetings, notes, people, projects, sources, todos, viewer
 
 api = Blueprint('api', __name__)
 
@@ -330,6 +330,36 @@ def delete_note(person, note_id):
 def add_attachments(person, note_id):
     files = [(f.filename or 'file', f.read(attachments.MAX_BYTES + 1)) for f in request.files.getlist('file')]
     return jsonify({'attachments': attachments.add(person, note_id, files)}), 201
+
+
+@api.post('/notes/<parent_id>/import')
+@signed_in
+def import_notes(person, parent_id):
+    """
+    Notes exported from elsewhere (Markdown, HTML, text, Evernote .enex; loose, in a zip, or a
+    folder chosen whole) put under this page with their folders kept (app/importing.py). A
+    file's place in a chosen folder comes as the ``path`` sent beside it, in the same order.
+    """
+    uploads = request.files.getlist('file')
+    paths = request.form.getlist('path')
+    files = [((paths[i] if i < len(paths) and paths[i] else f.filename) or 'file', f.read())
+             for i, f in enumerate(uploads)]
+    result = importing.run(person, parent_id, files, (request.form.get('name') or '').strip() or None)
+    return jsonify(result), 201
+
+
+@api.get('/elab/protocols')
+@signed_in
+def elab_protocols(person):
+    """The protocols in the lab's eLabJournal, for choosing which to import; nothing is imported by listing."""
+    return jsonify(elab.protocols(person))
+
+
+@api.post('/elab/import')
+@signed_in
+def elab_import(person):
+    """The chosen eLab protocols into the lab's library; one imported before is brought up to date in place."""
+    return jsonify(elab.run(person, _body().get('ids') or [])), 201
 
 
 @api.get('/attachments/<att_id>')
