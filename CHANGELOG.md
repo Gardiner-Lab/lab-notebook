@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.44.0] - 2026-12-11
 ### Added
 - **Protocols come over from eLabJournal.** In the protocol library, "Import protocols from eLabJournal…"
   lists the protocols your lab's eLabJournal holds, by category and searchable, to tick and import. It uses
