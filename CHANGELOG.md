@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.47.0] - 2026-12-12
 ### Added
 - **Charts work things out, in R.** A chart can now combine repeats (rows with the same value along the bottom
   become their mean, with error bars of their SD or SE), take error bars from another column, fit a straight
