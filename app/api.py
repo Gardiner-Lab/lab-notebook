@@ -8,7 +8,7 @@ from urllib.parse import quote
 
 from flask import Blueprint, Response, jsonify, request, send_file
 
-from app import attachments, elab, exporting, importing, meetings, notes, people, projects, sources, todos, viewer
+from app import attachments, chart, elab, exporting, importing, meetings, notes, people, projects, sources, todos, viewer
 
 api = Blueprint('api', __name__)
 
@@ -360,6 +360,17 @@ def elab_protocols(person):
 def elab_import(person):
     """The chosen eLab protocols into the lab's library; one imported before is brought up to date in place."""
     return jsonify(elab.run(person, _body().get('ids') or [])), 201
+
+
+@api.post('/chart')
+@signed_in
+def draw_chart(person):
+    """
+    A chart of a table, as the page has it now (saved or not): {svg, points}. Nothing is read
+    or kept: the table comes with the request, so this shows only what the person already has.
+    """
+    body = _body()
+    return jsonify(chart.draw(body.get('table'), body.get('chart')))
 
 
 @api.get('/attachments/<att_id>')

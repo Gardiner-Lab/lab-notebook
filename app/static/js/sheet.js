@@ -592,10 +592,35 @@
       const cells = row.cells || [];
       row.cells = order.map((c) => (isFormula(cells[c]) ? moveInFormula(cells[c], place, count) : (cells[c] ?? null)));
     }
+    chartColumns(table, place);
     return true;
   }
 
-  const Sheet = { compute, evaluate, show, colName, colIndex, plain, moveColumn, moveInFormula, PENDING };
+  /**
+   * A table's charts after its columns changed: `where(c)` is where column c is now, or -1 when it is
+   * gone. A chart whose x column has gone, or with nothing left to plot, goes with it.
+   */
+  function chartColumns(table, where) {
+    if (!Array.isArray(table.charts)) return;
+    const moved = (letter) => {
+      const now = where(colIndex(letter));
+      return now >= 0 ? colName(now) : null;
+    };
+    table.charts = table.charts.map((chart) => ({ ...chart, x: moved(chart.x), y: (chart.y || []).map(moved).filter(Boolean) }))
+      .filter((chart) => chart.x && chart.y.length);
+    if (!table.charts.length) delete table.charts;
+  }
+
+  /** Take a column out of a table, its cells with it; its charts follow the columns after it. */
+  function removeColumn(table, c) {
+    if (c < 0 || c >= table.columns.length) return false;
+    table.columns.splice(c, 1);
+    for (const row of table.rows) (row.cells || []).splice(c, 1);
+    chartColumns(table, (k) => (k === c ? -1 : k > c ? k - 1 : k));
+    return true;
+  }
+
+  const Sheet = { compute, evaluate, show, colName, colIndex, plain, moveColumn, moveInFormula, removeColumn, chartColumns, PENDING };
   if (typeof module !== 'undefined' && module.exports) module.exports = Sheet;
   else root.Sheet = Sheet;
 }(typeof window !== 'undefined' ? window : globalThis));

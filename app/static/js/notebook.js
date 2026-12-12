@@ -2309,6 +2309,7 @@ const Blocks = {
     };
 
     const update = () => {
+      drawCharts();
       const computed = Sheet.compute(block);
       for (const cell of cells) {
         if (cell.input === document.activeElement) continue;
@@ -2344,7 +2345,7 @@ const Blocks = {
     // Typing on in one cell is one step until you pause or leave the cell, as the browser counts it.
     // A tick is kept as ticked or not: who ticked it and when is stamped on by the server after a save,
     // and that is not a change of yours to step back over.
-    const snap = () => JSON.stringify({ columns: block.columns, scale: block.scale ?? null,
+    const snap = () => JSON.stringify({ columns: block.columns, scale: block.scale ?? null, charts: block.charts ?? null,
       rows: block.rows.map((row) => ({ ...row, cells: row.cells.map((v) => (v && typeof v === 'object' ? { done: true } : v)) })) });
     let hist = TableHistory.byId.get(block.id);
     if (!hist || hist.current !== snap()) {
@@ -2388,6 +2389,7 @@ const Blocks = {
       block.columns = was.columns;
       block.rows = was.rows;
       block.scale = was.scale;
+      if (was.charts) block.charts = was.charts; else delete block.charts;
       draw();
       update();
       ctx.changed();
@@ -2514,6 +2516,134 @@ const Blocks = {
         choose(keep.r1, keep.c1, keep.r2, keep.c2);
       }
     });
+    // Charts of the table's columns (app/chart.py draws them, for the page and the exports alike). Each is
+    // drawn again a moment after the cells change, from the table as it is now, saved or not.
+    const chartBox = el('div', { class: 'table-charts' });
+    let chartTimer = null;
+    let chartRound = 0;
+    let chartsDrawn = false;
+    const chartPictures = new Map();    // chart id -> its last drawing, shown until the next one is ready
+    const drawCharts = () => {
+      clearTimeout(chartTimer);
+      if (!block.charts?.length) return;
+      chartTimer = setTimeout(async () => {
+        const round = ++chartRound;
+        const table = { columns: block.columns, rows: block.rows, scale: block.scale ?? null };
+        await Promise.all(block.charts.map(async (chart) => {
+          const holder = chartBox.querySelector(`[data-chart="${CSS.escape(chart.id)}"] .chart-picture`);
+          if (!holder) return;
+          try {
+            const { svg } = await api('POST', '/chart', { table, chart });
+            if (round === chartRound) { holder.innerHTML = svg; chartPictures.set(chart.id, svg); }
+          } catch (err) {
+            if (round === chartRound) put(holder, el('p', { class: 'hint error-text' }, `Cannot draw this chart: ${err.message}`));
+          }
+        }));
+      }, chartsDrawn ? 300 : 0);
+      chartsDrawn = true;
+    };
+    const PLOTTED = ['number', 'scaled', 'formula', 'fill'];
+    const editChart = (chart = null) => {
+      const columns = block.columns.map((col, c) => ({ letter: Sheet.colName(c), kind: col.kind,
+        label: `${Sheet.colName(c)} · ${Sheet.plain(col.name || '').trim() || `Column ${Sheet.colName(c)}`}${col.unit ? ` (${col.unit})` : ''}` }));
+      const plotted = columns.filter((col) => PLOTTED.includes(col.kind));
+      if (!plotted.length) {
+        toast('This table has no number columns to plot. Under ⚙ Columns, make a column Number, Formula, Scaled or Fill in.', 'error', 7000);
+        return;
+      }
+      const along = columns.filter((col) => col.kind !== 'check');
+      const firstX = along.find((col) => col.kind === 'text') || along[0];
+      const state = chart ? { ...chart, y: [...chart.y] }
+        : { id: newId(), kind: 'line', x: firstX.letter, y: [plotted.find((col) => col.letter !== firstX.letter)?.letter].filter(Boolean),
+          title: block.title || '', xLabel: '', yLabel: '' };
+      const yList = el('div', { class: 'chart-y' });
+      const drawY = () => put(yList, plotted.filter((col) => col.letter !== state.x).map((col) => el('label', { class: 'checkbox' },
+        el('input', { type: 'checkbox', checked: state.y.includes(col.letter), onchange: (e) => {
+          state.y = e.target.checked ? [...state.y, col.letter] : state.y.filter((l) => l !== col.letter);
+        } }), ` ${col.label}`)));
+      const field = (label, input, hint = null) => el('label', { class: 'chart-field' }, el('span', {}, label), input,
+        hint ? el('span', { class: 'hint' }, hint) : null);
+      const text = (key, placeholder) => el('input', { type: 'text', value: state[key] || '', placeholder,
+        oninput: (e) => { state[key] = e.target.value; } });
+      modal({
+        title: chart ? 'Change the chart' : 'Chart this table',
+        build: (body) => {
+          drawY();
+          body.append(
+            field('Kind', el('select', { onchange: (e) => { state.kind = e.target.value; } },
+              [['line', 'Line'], ['scatter', 'Points (scatter)'], ['bar', 'Bars']]
+                .map(([v, label]) => el('option', { value: v, selected: state.kind === v }, label)))),
+            field('Along the bottom', el('select', { onchange: (e) => {
+              state.x = e.target.value;
+              state.y = state.y.filter((l) => l !== state.x);
+              drawY();
+            } }, along.map((col) => el('option', { value: col.letter, selected: state.x === col.letter }, col.label))),
+            'Numbers make a scale; words (sample names) are placed in the table\'s order.'),
+            el('div', { class: 'chart-field' }, el('span', {}, 'Plot'), yList),
+            field('Title', text('title', 'None')),
+            field('Bottom axis', text('xLabel', 'The column\'s name')),
+            field('Side axis', text('yLabel', 'The column\'s name')),
+            el('p', { class: 'hint' }, 'The chart is drawn from the table and changes with it. Cells still to be filled in are left out.'));
+        },
+        buttons: [{ label: 'Cancel', kind: 'secondary' }, {
+          label: chart ? 'Save' : 'Add chart',
+          onClick: () => {
+            if (!state.y.length) { toast('Tick at least one column to plot.', 'error'); return false; }
+            const charts = block.charts || [];
+            const at = chart ? charts.findIndex((x) => x.id === chart.id) : -1;
+            if (at >= 0) charts[at] = state; else charts.push(state);
+            block.charts = charts;
+            draw();
+            changed();
+            return true;
+          },
+        }],
+      });
+    };
+    // A chart as a file: the drawing the page shows (SVG), or a picture of it at twice its size (PNG).
+    const saveChart = async (chart, ext) => {
+      const svg = chartPictures.get(chart.id);
+      if (!svg) { toast('The chart is still being drawn. Try again in a moment.', 'error'); return; }
+      // Charts of one table that would be named alike (no titles of their own, say) would be saved
+      // over each other: those are numbered by their place under the table.
+      const charts = block.charts || [];
+      const named = (x) => (x.title || block.title || 'Table').trim();
+      const nth = charts.filter((x) => named(x) === named(chart)).length > 1 ? ` ${charts.findIndex((x) => x.id === chart.id) + 1}` : '';
+      const name = fileName(named(chart), `chart${nth}`, ext);
+      const text = `<?xml version="1.0" encoding="UTF-8"?>\n${svg}`;
+      if (ext === 'svg') { download(new Blob([text], { type: 'image/svg+xml' }), name); return; }
+      const src = URL.createObjectURL(new Blob([text], { type: 'image/svg+xml' }));
+      try {
+        const img = new Image();
+        await new Promise((ok, fail) => { img.onload = ok; img.onerror = () => fail(new Error('The chart could not be made into a picture')); img.src = src; });
+        const canvas = document.createElement('canvas');
+        canvas.width = img.naturalWidth * 2;
+        canvas.height = img.naturalHeight * 2;
+        const g = canvas.getContext('2d');
+        g.fillStyle = '#ffffff';
+        g.fillRect(0, 0, canvas.width, canvas.height);
+        g.drawImage(img, 0, 0, canvas.width, canvas.height);
+        download(await new Promise((ok) => canvas.toBlob(ok, 'image/png')), name);
+      } catch (err) {
+        toast(err.message, 'error');
+      } finally { URL.revokeObjectURL(src); }
+    };
+    const renderCharts = () => put(chartBox, (block.charts || []).map((chart) => el('figure', { class: 'table-chart', 'data-chart': chart.id },
+      chartPictures.has(chart.id) ? el('div', { class: 'chart-picture', html: chartPictures.get(chart.id) })
+        : el('div', { class: 'chart-picture' }, el('span', { class: 'spin' })),
+      el('div', { class: 'chart-tools' },
+        el('button', { class: 'btn btn-secondary btn-sm', title: 'Download the chart as a picture (PNG), for slides and e-mail',
+          onclick: () => saveChart(chart, 'png') }, '⤓ PNG'),
+        el('button', { class: 'btn btn-secondary btn-sm', title: 'Download the chart as a drawing (SVG) that stays sharp at any size, for papers and posters',
+          onclick: () => saveChart(chart, 'svg') }, '⤓ SVG'),
+        ctx.editable ? el('button', { class: 'btn btn-secondary btn-sm', onclick: () => editChart(chart) }, 'Change…') : null,
+        ctx.editable ? el('button', { class: 'icon-btn faint', title: 'Remove this chart (the table stays)', onclick: () => {
+          block.charts = block.charts.filter((x) => x.id !== chart.id);
+          if (!block.charts.length) delete block.charts;
+          draw();
+          changed();
+        } }, '✕') : null))));
+
     // The whole table, to paste into another day or experiment (it comes back as this table, formulas
     // and all, nothing ticked) or into Word or Excel (as the cells it shows).
     const copyTable = () => {
@@ -2680,6 +2810,8 @@ const Blocks = {
         el('button', { class: `btn btn-sm ${design ? 'btn-primary' : 'btn-secondary'}`,
           title: 'Change the columns: their names, kinds, units and formulas',
           onclick: () => { design = !design; block._design = design; draw(); } }, design ? 'Done' : [glyph('gear'), ' Columns']),
+        el('button', { class: 'btn btn-secondary btn-sm', title: 'Draw a chart from this table\'s columns',
+          disabled: (block.charts?.length || 0) >= 4, onclick: () => editChart() }, '📈 Chart'),
         copyButton,
       );
 
@@ -2697,7 +2829,8 @@ const Blocks = {
           'adds up each row\'s own cells, and $ keeps a reference fixed ($B$1). A column alone (=B*C) means the same row. ',
           'N is the number of reactions. Excel\'s functions work: SUM, AVERAGE, COUNT, STDEV, ROUND, IF, IFERROR, SUMIF and more. ',
           'A cell of its own starting with = overrides its column\'s formula. ◀ ▶ move a column; its formulas follow it.') : null,
-        tools);
+        tools, chartBox);
+      renderCharts();
       update();
       paint();
     };
@@ -2748,9 +2881,7 @@ const Blocks = {
         el('button', { class: 'icon-btn faint', title: 'Move this column right', disabled: c === block.columns.length - 1,
           onclick: () => { if (Sheet.moveColumn(block, c, c + 1)) redraw(); } }, '▶'),
         el('button', { class: 'icon-btn faint', title: 'Remove this column', onclick: () => {
-          block.columns.splice(c, 1);
-          for (const row of block.rows) row.cells.splice(c, 1);
-          redraw();
+          if (Sheet.removeColumn(block, c)) redraw();
         } }, '✕')));
   },
 };

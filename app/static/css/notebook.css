@@ -766,3 +766,17 @@ span.task-priority { cursor: default; }
 .elab-meta { white-space: nowrap; }
 .elab-here { white-space: nowrap; font-size: .85rem; }
 .elab-row.is-here .elab-name { color: var(--muted, inherit); }
+
+/* Charts of a table's columns, under it (app/chart.py draws them). */
+.table-charts { display: flex; flex-direction: column; gap: .6rem; margin-top: .6rem; }
+.table-charts:empty { display: none; }
+.table-chart { margin: 0; position: relative; max-width: 640px; }
+.chart-picture { min-height: 2rem; }
+.chart-picture svg { width: 100%; height: auto; display: block; }
+/* Under the chart, not over it, so they hide neither its title nor its legend. */
+.chart-tools { display: flex; justify-content: flex-end; gap: .25rem; align-items: center; margin-top: .25rem; opacity: 0; transition: opacity .1s; }
+.table-chart:hover .chart-tools, .table-chart:focus-within .chart-tools { opacity: 1; }
+@media (hover: none) { .chart-tools { opacity: 1; } }
+.chart-field { display: flex; flex-direction: column; gap: .2rem; margin-bottom: .7rem; }
+.chart-field > span:first-child { font-weight: 600; }
+.chart-y { display: flex; flex-direction: column; gap: .15rem; }

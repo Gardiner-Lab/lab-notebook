@@ -119,4 +119,23 @@ assert.deepStrictEqual(shown(table(['number', 'number'],
 assert.strictEqual(Sheet.show(0.1 + 0.2), '0.3');
 assert.strictEqual(Sheet.show(0.004321), '0.0043');
 assert.strictEqual(Sheet.colName(27), 'AB');
+
+// A table's charts follow its columns: moved with ◀ ▶, and when one is taken out.
+{
+  const t = table(['text', 'number', 'number', 'number'], [['a', '1', '2', '3']]);
+  t.charts = [{ id: 'c1', kind: 'line', x: 'A', y: ['B', 'D'] }, { id: 'c2', kind: 'bar', x: 'C', y: ['B'] }];
+  Sheet.moveColumn(t, 1, 3);                              // B goes to the end: C->B, D->C, B->D
+  assert.deepStrictEqual(t.charts.map((c) => [c.x, c.y]), [['A', ['D', 'C']], ['B', ['D']]]);
+  Sheet.removeColumn(t, 2);                               // C goes: D->C
+  assert.deepStrictEqual(t.charts.map((c) => [c.x, c.y]), [['A', ['C']], ['B', ['C']]]);
+  assert.deepStrictEqual(t.rows[0].cells, ['a', '2', '1']);
+  Sheet.removeColumn(t, 1);                               // the second chart's x goes, and the chart with it
+  assert.deepStrictEqual(t.charts.map((c) => [c.x, c.y]), [['A', ['B']]]);
+  Sheet.removeColumn(t, 1);                               // nothing left to plot: no charts at all
+  assert.strictEqual(t.charts, undefined);
+  const plain = table(['text', 'number'], [['a', '1']]);
+  Sheet.moveColumn(plain, 0, 1);
+  assert.strictEqual(plain.charts, undefined);            // a table without charts gets none
+}
+
 console.log('sheet.js: all checks passed');

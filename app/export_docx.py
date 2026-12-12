@@ -16,7 +16,7 @@ import re
 import zipfile
 from typing import Callable, Dict, List, Optional, Tuple
 
-from app import content, exporting, richtext, sheet
+from app import chart, content, exporting, richtext, sheet
 from app.exporting import Context, Entry
 
 MAX_PDF_PAGES = 30
@@ -479,6 +479,12 @@ class _Writer:
                 run.font.size = self.Pt(9)
                 if shown.get('error'):
                     run.font.color.rgb = self.RGBColor(0xB9, 0x1C, 0x1C)
+        for picture in chart.of_table(block):
+            # Word takes pictures, not drawings: each chart as a PNG at twice its size, 6.4 inches wide at most.
+            try:
+                self.picture(doc.add_paragraph(), chart.png(picture), max_w=min(PAGE_WIDTH_IN, 6.4))
+            except Exception:
+                self.grey(doc.add_paragraph(), '[a chart that could not be drawn]')
         doc.add_paragraph()
 
     def gel(self, block: dict) -> None:

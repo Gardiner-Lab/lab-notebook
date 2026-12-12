@@ -4,6 +4,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
+### Added
+- **Charts of a table.** 📈 Chart, under a table, draws a line, scatter or bar chart from its columns, up
+  to four a table and eight columns a chart. It is drawn from the table and changes with it: scaled columns
+  plot their amounts for the reactions set, cells still to fill in are left out, and moving or removing a
+  column takes the chart with it. Ctrl+Z undoes a chart's changes as it does the table's.
+- **A table's charts can be exported.** Under each chart, ⤓ PNG saves it as a picture (twice its size on
+  screen, for slides and e-mail) and ⤓ SVG as a drawing that stays sharp at any size (for papers and posters),
+  for anyone who can see the page. A page exported as a PDF or a Word document has each table's charts under it.
 
 ## [0.44.0] - 2026-12-11
 ### Added

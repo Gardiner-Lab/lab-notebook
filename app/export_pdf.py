@@ -17,7 +17,7 @@ import io
 from urllib.parse import quote, unquote
 from typing import Callable, Dict, List, Optional
 
-from app import content, exporting, richtext, sheet
+from app import chart, content, exporting, richtext, sheet
 from app.exporting import Context, Entry
 
 ATTACHMENT_URL = 'https://attachment.invalid/'
@@ -95,6 +95,8 @@ table.sheet .formula { display: block; font-size: 7pt; }
 table.sheet td.num { text-align: right; }
 table.sheet td.error { color: #b91c1c; }
 thead { display: table-header-group; }
+.chart { page-break-inside: avoid; margin: 1mm 0 3mm; }
+.chart svg { width: 150mm; height: auto; display: block; }
 tr { break-inside: avoid; }
 .section { border: 0.8pt solid #c7d2fe; border-radius: 1.5mm; padding: 2mm 3mm; margin: 3mm 0; }
 .section-head { font-weight: bold; color: #3730a3; margin-bottom: 1mm; }
@@ -293,7 +295,9 @@ class _Builder:
         scale = block.get('scale')
         scale_line = (f'<div class="scale">{esc(scale.get("label") or "Reactions")}: '
                       f'{esc(sheet.show(sheet._number(scale.get("value"), 0)))}</div>' if scale else '')
-        return f'{title}{scale_line}<table class="sheet"><thead><tr>{head}</tr></thead><tbody>{"".join(body)}</tbody></table>'
+        charts = ''.join(f'<div class="chart">{picture}</div>' for picture in chart.of_table(block))
+        return (f'{title}{scale_line}<table class="sheet"><thead><tr>{head}</tr></thead><tbody>{"".join(body)}</tbody></table>'
+                f'{charts}')
 
     def gel(self, block: dict) -> str:
         att = block.get('attachment') or ''

@@ -49,6 +49,11 @@ MAX_ROWS = 500
 MAX_ITEMS = 300
 MAX_BLOCKS = 400
 MAX_LANES = 96
+# Charts drawn from a table's columns (app/chart.py): how many a table has, and how many columns one plots.
+CHART_KINDS = ('line', 'scatter', 'bar')
+MAX_CHARTS = 4
+MAX_SERIES = 8
+_COLUMN_LETTERS = re.compile(r'[A-Z]{1,2}')
 _ATTACHMENT_ID = re.compile(r'^[0-9a-f]{12,48}$')
 
 # Links to other notes, to plasmids, to the seed bank's lines, lots and plants, and to
@@ -363,8 +368,51 @@ class _Cleaner:
         if scale is not None:
             scale = {'label': _text(scale.get('label'), 60) or 'Reactions',
                      'value': _number(scale.get('value'), 1.0), 'base': _number(scale.get('base'), 1.0) or 1.0}
-        return {'id': bid, 'type': 'table', 'title': _text(block.get('title')),
-                'scale': scale, 'columns': columns, 'rows': rows}
+        out = {'id': bid, 'type': 'table', 'title': _text(block.get('title')),
+               'scale': scale, 'columns': columns, 'rows': rows}
+        charts = clean_charts(block.get('charts'), len(columns))
+        if charts:
+            out['charts'] = charts
+        return out
+
+
+def _column_letter(value: Any, count: int) -> Optional[str]:
+    """A column of a table named by its letter (A, B, ... AA), as formulas name it; None if it is not one of the table's."""
+    letters = str(value or '').strip().upper()
+    if not _COLUMN_LETTERS.fullmatch(letters):
+        return None
+    index = 0
+    for ch in letters:
+        index = index * 26 + (ord(ch) - 64)
+    return letters if index - 1 < count else None
+
+
+def clean_charts(charts: Any, count: int) -> List[dict]:
+    """
+    A table's charts as they are kept: each {id, kind, x, y, title, xLabel, yLabel}, its columns
+    named by letter (so moving a column rewrites them as it does formulas). A chart left with
+    nothing to plot is dropped.
+    """
+    out = []
+    for chart in (charts if isinstance(charts, list) else [])[:MAX_CHARTS * 4]:
+        if len(out) == MAX_CHARTS:
+            break
+        if not isinstance(chart, dict):
+            continue
+        x = _column_letter(chart.get('x'), count)
+        ys = []
+        for y in (chart.get('y') if isinstance(chart.get('y'), list) else [])[:MAX_SERIES]:
+            letter = _column_letter(y, count)
+            if letter and letter != x and letter not in ys:
+                ys.append(letter)
+        if not x or not ys:
+            continue
+        cid = _text(chart.get('id'), 40)
+        out.append({'id': cid if re.fullmatch(r'[A-Za-z0-9_-]{1,40}', cid) else new_id(),
+                    'kind': chart.get('kind') if chart.get('kind') in CHART_KINDS else 'line',
+                    'x': x, 'y': ys, 'title': _text(chart.get('title'), 120),
+                    'xLabel': _text(chart.get('xLabel'), 80), 'yLabel': _text(chart.get('yLabel'), 80)})
+    return out
 
 
 def clean_blocks(blocks: Any, previous: Optional[List[dict]] = None, username: str = '') -> List[dict]:
