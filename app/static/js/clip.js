@@ -173,6 +173,12 @@
         value: Number.isFinite(+sc.value) ? +sc.value : 1, base: Number.isFinite(+sc.base) && +sc.base ? +sc.base : 1 } : null;
       const out = { id: newId(), type: 'table', title: text(t.title).slice(0, 200), scale, columns, rows };
       if (t.rows.length > this.MAX_ROWS || t.columns.length > this.MAX_COLUMNS) out.cut = true;
+      // Its charts come too, each a chart of its own (a new id), so a table pasted twice has two sets; the
+      // server keeps only what a chart may be (content.clean_charts).
+      if (Array.isArray(t.charts)) {
+        const charts = t.charts.filter((c) => c && typeof c === 'object' && !Array.isArray(c)).slice(0, 4).map((c) => ({ ...c, id: newId() }));
+        if (charts.length) out.charts = charts;
+      }
       return out;
     },
 

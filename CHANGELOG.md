@@ -4,6 +4,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
+### Added
+- **Charts work things out, in R.** A chart can now combine repeats (rows with the same value along the bottom
+  become their mean, with error bars of their SD or SE), take error bars from another column, fit a straight
+  line through each column's values (its equation and R² under the chart) and use a log scale on either axis.
+  A line fitted on a log scale is fitted through the logarithms, so steady growth is straight.
+- **Each chart's R code, on a page of its own.** Charts are worked out and drawn by R with ggplot2, from a
+  script holding the table's values. Under the page with the table, each chart has an "R code" page (R code
+  under the chart opens it) with that script, as it ran, and what it printed: the means, the fitted lines.
+  It is made again whenever the chart or its table changes, cannot be changed itself, and goes with its chart.
+  Copied into R or RStudio, the script draws the same chart.
+- **Standard curves in a table.** SLOPE, INTERCEPT, RSQ and FORECAST (FORECAST.LINEAR) fit a straight line as
+  Excel does, so a Bradford curve's unknowns can be read off in the table: =FORECAST(B7, A1:A6, B1:B6).
+
+### Changed
+- Charts are drawn by R (ggplot2) instead of the notebook's own drawing code, in the page, the PNG and SVG
+  downloads and the PDF and Word exports alike. Hovering a point or bar still shows its value. The image now
+  includes R, which makes it about 300 MB larger.
+
+### Fixed
+- Copy table now copies the table's charts too; before, a table pasted elsewhere arrived without them.
 
 ## [0.46.0] - 2026-12-12
 ### Changed

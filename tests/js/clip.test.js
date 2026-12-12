@@ -92,6 +92,12 @@ assert.strictEqual(back.columns[2].formula, '=B*N');
 assert.deepStrictEqual(back.scale, { label: 'Reactions', value: 4, base: 1 });
 assert.deepStrictEqual(back.rows[0].cells, ['Buffer <b>x</b>', '2', '', null, '7']);
 assert.strictEqual(Clip.copiedTable(html).rows[0].cells[0], 'Buffer &#60;b&#62;x&#60;/b&#62;', 'markup is made safe by default');
+// Its charts come too, each with an id of its own, so the same table pasted twice has charts of its own.
+const charted = Clip.copiedTable(Clip.tableHtml([['a']], { ...whole, charts: [{ id: 'c1', kind: 'line', x: 'A', y: ['B'], fit: 'linear' }, 'junk'] }));
+assert.strictEqual(charted.charts.length, 1);
+assert.notStrictEqual(charted.charts[0].id, 'c1');
+assert.strictEqual(charted.charts[0].fit, 'linear');
+assert.strictEqual(back.charts, undefined);
 assert.strictEqual(Clip.copiedTable('<table><tr><td>1</td></tr></table>'), null);
 assert.strictEqual(Clip.copiedTable('<table data-notebook-table="%7Bnot json"></table>'), null);
 

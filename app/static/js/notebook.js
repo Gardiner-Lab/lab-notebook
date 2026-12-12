@@ -2568,6 +2568,7 @@ const Blocks = {
       const along = columns.filter((col) => col.kind !== 'check');
       const firstX = along.find((col) => col.kind === 'text') || along[0];
       const state = chart ? { ...chart, y: [...chart.y], ...(chart.colors ? { colors: { ...chart.colors } } : {}),
+        ...(chart.err ? { err: { ...chart.err } } : {}),
         ...(chart.scheme ? { scheme: [...chart.scheme] } : {}) }
         : { id: newId(), kind: 'line', x: firstX.letter, y: [plotted.find((col) => col.letter !== firstX.letter)?.letter].filter(Boolean),
           title: block.title || '', xLabel: '', yLabel: '' };
@@ -2708,8 +2709,38 @@ const Blocks = {
               delete state.colors[col.letter];
               if (!Object.keys(state.colors).length) delete state.colors;
               drawY();
-            } }, glyph('refresh')) : null);
+            } }, glyph('refresh')) : null,
+          // Its error bars from another column (an SD worked out in the table, say); with repeats combined
+          // they are the repeats' own SD or SE instead.
+          on && !state.combine ? el('select', { class: 'chart-err', title: `Error bars for ${col.label}`, 'aria-label': `Error bars for ${col.label}`,
+            onchange: (e) => {
+              state.err = { ...(state.err || {}), [col.letter]: e.target.value };
+              if (!e.target.value) delete state.err[col.letter];
+              if (!Object.keys(state.err).length) delete state.err;
+            } }, el('option', { value: '' }, 'No error bars'),
+          plotted.filter((other) => other.letter !== col.letter && other.letter !== state.x).map((other) => el('option',
+            { value: other.letter, selected: state.err?.[col.letter] === other.letter }, `± ${other.label}`))) : null);
       })); };
+      // What the chart works out, by R: repeats as their mean, a fitted line, log axes. Bars have no line
+      // through them nor a scale along the bottom, so those are not offered for bars.
+      const analysis = el('div', { class: 'chart-analysis' });
+      const tick = (key, label, hint = null) => el('label', { class: 'checkbox' },
+        el('input', { type: 'checkbox', checked: !!state[key], onchange: (e) => {
+          if (e.target.checked) state[key] = true; else delete state[key];
+          drawAnalysis();
+          drawY();
+        } }), ` ${label}`, hint ? el('span', { class: 'hint' }, ` ${hint}`) : null);
+      const drawAnalysis = () => put(analysis, [
+        el('div', { class: 'chart-analysis-row' },
+          tick('combine', 'Combine repeats (rows with the same value along the bottom) into their mean'),
+          state.combine ? el('select', { 'aria-label': 'Error bars of combined repeats', onchange: (e) => { state.spread = e.target.value; } },
+            [['sd', '± standard deviation (SD)'], ['se', '± standard error (SE)']]
+              .map(([v, label]) => el('option', { value: v, selected: (state.spread || 'sd') === v }, label))) : null),
+        state.kind === 'bar' ? null : tick('fit', 'Fit a straight line, with its equation and R² under the chart'),
+        el('div', { class: 'chart-analysis-row' }, el('span', {}, 'Log scale:'),
+          state.kind === 'bar' ? null : tick('logX', 'along the bottom'), tick('logY', 'up the side'),
+          el('span', { class: 'hint' }, '(values of 0 or less are left out)')),
+      ]);
       const field = (label, input, hint = null) => el('label', { class: 'chart-field' }, el('span', {}, label), input,
         hint ? el('span', { class: 'hint' }, hint) : null);
       const text = (key, placeholder) => el('input', { type: 'text', value: state[key] || '', placeholder,
@@ -2718,8 +2749,9 @@ const Blocks = {
         title: chart ? 'Change the chart' : 'Chart this table',
         build: (body) => {
           drawY();
+          drawAnalysis();
           body.append(
-            field('Kind', el('select', { onchange: (e) => { state.kind = e.target.value; } },
+            field('Kind', el('select', { onchange: (e) => { state.kind = e.target.value; drawAnalysis(); } },
               [['line', 'Line'], ['scatter', 'Points (scatter)'], ['bar', 'Bars']]
                 .map(([v, label]) => el('option', { value: v, selected: state.kind === v }, label)))),
             field('Along the bottom', el('select', { onchange: (e) => {
@@ -2729,11 +2761,13 @@ const Blocks = {
             } }, along.map((col) => el('option', { value: col.letter, selected: state.x === col.letter }, col.label))),
             'Numbers make a scale; words (sample names) are placed in the table\'s order.'),
             el('div', { class: 'chart-field' }, el('span', {}, 'Plot'), yList),
+            el('div', { class: 'chart-field' }, el('span', {}, 'Work out'), analysis),
             el('div', { class: 'chart-field' }, el('span', {}, 'Colours'), presets),
             field('Title', text('title', 'None')),
             field('Bottom axis', text('xLabel', 'The column\'s name')),
             field('Side axis', text('yLabel', 'The column\'s name')),
-            el('p', { class: 'hint' }, 'The chart is drawn from the table and changes with it. Cells still to be filled in are left out.'));
+            el('p', { class: 'hint' }, 'The chart is worked out and drawn by R from the table, and changes with it. Cells still to be filled in are left out. ',
+              'Its R code, and what it printed, is on a page of its own under this one.'));
         },
         buttons: [{ label: 'Cancel', kind: 'secondary' }, {
           label: chart ? 'Save' : 'Add chart',
@@ -2743,6 +2777,12 @@ const Blocks = {
               state.colors = Object.fromEntries(Object.entries(state.colors).filter(([l]) => state.y.includes(l)));
               if (!Object.keys(state.colors).length) delete state.colors;
             }
+            if (state.err) {
+              state.err = Object.fromEntries(Object.entries(state.err).filter(([l, e]) => state.y.includes(l) && e !== state.x));
+              if (state.combine || !Object.keys(state.err).length) delete state.err;
+            }
+            if (!state.combine) delete state.spread;
+            if (state.kind === 'bar') { delete state.fit; delete state.logX; }
             const charts = block.charts || [];
             const at = chart ? charts.findIndex((x) => x.id === chart.id) : -1;
             if (at >= 0) charts[at] = state; else charts.push(state);
@@ -2790,6 +2830,12 @@ const Blocks = {
           onclick: () => saveChart(chart, 'png') }, glyph('save'), ' PNG'),
         el('button', { class: 'btn btn-secondary btn-sm', title: 'Download the chart as a drawing (SVG) that stays sharp at any size, for papers and posters',
           onclick: () => saveChart(chart, 'svg') }, glyph('save'), ' SVG'),
+        el('button', { class: 'btn btn-secondary btn-sm', title: 'The R code that drew this chart and worked out its numbers, and what it printed',
+          onclick: () => {
+            const page = ctx.chartPages()[chart.id];
+            if (page) App.open(page);
+            else toast('Its R code page is made when the page is saved: in a moment.', 'info');
+          } }, glyph('code'), ' R code'),
         ctx.editable ? el('button', { class: 'btn btn-secondary btn-sm', onclick: () => editChart(chart) }, glyph('pencil'), ' Change…') : null,
         ctx.editable ? el('button', { class: 'icon-btn', title: 'Remove this chart (the table stays)', 'aria-label': 'Remove this chart', onclick: () => {
           block.charts = block.charts.filter((x) => x.id !== chart.id);
@@ -2802,7 +2848,8 @@ const Blocks = {
     // and all, nothing ticked) or into Word or Excel (as the cells it shows).
     const copyTable = () => {
       const grid = shownGrid({ r1: 0, r2: block.rows.length - 1, c1: 0, c2: block.columns.length - 1 }, true);
-      const whole = { title: block.title || '', scale: block.scale || null, columns: block.columns, rows: block.rows };
+      const whole = { title: block.title || '', scale: block.scale || null, columns: block.columns, rows: block.rows,
+        ...(block.charts?.length ? { charts: block.charts } : {}) };
       const put = (e) => {
         e.preventDefault();
         e.clipboardData.setData('text/plain', Clip.tsvOf(grid));
@@ -3559,7 +3606,7 @@ const App = {
     // ctx.todo: a week's to-do list, whose tasks move on to next week; a meeting's action items do not.
     // ctx.onTodo: a meeting's action items on people's to-do lists ({item id: [{username, done_at}]}).
     const ctx = { editable, todo: note.type === 'todo', meeting: note.type === 'meeting' ? note.id : null,
-      onTodo: note.on_todo || {}, changed: () => this.changed() };
+      onTodo: note.on_todo || {}, changed: () => this.changed(), chartPages: () => note.chart_pages || {} };
 
     const crumbs = el('nav', { class: 'crumbs' }, note.path.slice(0, -1).map((p, i) => [
       i ? el('span', { class: 'crumb-sep' }, '›') : null,
@@ -4149,7 +4196,8 @@ const App = {
       // The notebook's own bookkeeping: which version of a supplied protocol this is. It says
       // nothing to anyone reading the protocol, so it is not shown.
       // Likewise where an eLabJournal protocol came from (its intro links to it there).
-      if (['seedVersion', 'elabProtocol', 'elabFingerprint', 'elabFolder'].includes(a.name)) continue;
+      // And which chart a chart's R code page is of.
+      if (['seedVersion', 'elabProtocol', 'elabFingerprint', 'elabFolder', 'chartCode'].includes(a.name)) continue;
       // A day's or month's own label shown day-first (30-10-2026, 10-2026); it is kept as it is (2026-10-30).
       const shown = ['dateNote', 'monthNote', 'weekNote'].includes(a.name) && /^\d{4}-\d\d(-\d\d)?$/.test(a.value || '')
         ? a.value.split('-').reverse().join('-') : a.value;
@@ -4732,6 +4780,11 @@ const App = {
         note.revision = saved.revision;
         note.updated_at = saved.updated_at;
         note.updated_by = saved.updated_by;
+        // A chart added or taken away: its R code page came or went under this one.
+        if (JSON.stringify(saved.chart_pages || {}) !== JSON.stringify(note.chart_pages || {})) {
+          note.chart_pages = saved.chart_pages || {};
+          this.reloadTrees();
+        }
         this.stampTicks(saved.content);
         Tree.rename(note.id, saved.title);
         this.setState(this.dirty ? 'Unsaved changes…' : `Saved ${localTime(saved.updated_at).slice(11)}`, 'ok');

@@ -20,7 +20,8 @@
  * Functions, by Excel's names: SUM, PRODUCT, MIN, MAX, AVERAGE, MEDIAN, COUNT,
  * COUNTA, COUNTBLANK, COUNTIF, SUMIF, AVERAGEIF, SUMPRODUCT, STDEV(.S/.P),
  * VAR(.S/.P), ROUND, ROUNDUP, ROUNDDOWN, TRUNC, INT, MOD, ABS, SQRT, POWER, EXP,
- * LN, LOG, LOG10, PI, IF, IFERROR, AND, OR, NOT, TRUE, FALSE, CONCAT.
+ * LN, LOG, LOG10, PI, IF, IFERROR, AND, OR, NOT, TRUE, FALSE, CONCAT, and for standard
+ * curves SLOPE, INTERCEPT, RSQ and FORECAST (FORECAST.LINEAR), all as Excel fits a line.
  *
  * A formula waiting on a cell nobody has filled in yet shows nothing, rather
  * than a number worked out from a blank. A blank number or fill-in cell in a
@@ -168,6 +169,46 @@
     return x >= 0 ? r / k : -r / k;
   }
   function positive(x) { if (x <= 0) throw new SheetError('#NUM'); return x; }
+  /**
+   * The straight line through (x, y) pairs, as Excel's SLOPE, INTERCEPT, RSQ and FORECAST fit it. Pairs
+   * are taken position by position; a pair with text or a blank in it is left out, as in Excel, and one
+   * still to be filled in makes the whole fit wait. Returns { slope, intercept, sxx, sxy, syy }.
+   */
+  function fit(knownY, knownX) {
+    const ys = [knownY].flat(Infinity);
+    const xs = [knownX].flat(Infinity);
+    if (ys.length !== xs.length) throw new SheetError('#N/A: the ranges are not the same size');
+    const pts = [];
+    for (let k = 0; k < ys.length; k++) {
+      if (ys[k] === PENDING || xs[k] === PENDING) return PENDING;
+      if (isNum(ys[k]) && isNum(xs[k])) pts.push([xs[k], ys[k]]);
+    }
+    if (pts.length < 2) throw new SheetError('#DIV/0');
+    const n = pts.length;
+    const mx = pts.reduce((s, p) => s + p[0], 0) / n;
+    const my = pts.reduce((s, p) => s + p[1], 0) / n;
+    let sxx = 0; let sxy = 0; let syy = 0;
+    for (const [x, y] of pts) { sxx += (x - mx) ** 2; sxy += (x - mx) * (y - my); syy += (y - my) ** 2; }
+    if (sxx === 0) throw new SheetError('#DIV/0');
+    const slope = sxy / sxx;
+    return { slope, intercept: my - slope * mx, sxx, sxy, syy };
+  }
+  const regression = (what) => (list) => {
+    if (what === 'forecast') {
+      if (list.length !== 3) throw new SheetError('#VALUE: FORECAST takes x, the known y values and the known x values');
+      const x = num(list[0]);
+      const line = fit(list[1], list[2]);
+      if (x === PENDING || line === PENDING) return PENDING;
+      return line.intercept + line.slope * x;
+    }
+    if (list.length !== 2) throw new SheetError('#VALUE: it takes the known y values, then the known x values');
+    const line = fit(list[0], list[1]);
+    if (line === PENDING) return PENDING;
+    if (what === 'slope') return line.slope;
+    if (what === 'intercept') return line.intercept;
+    if (line.syy === 0) throw new SheetError('#DIV/0');
+    return (line.sxy * line.sxy) / (line.sxx * line.syy);
+  };
 
   /** A test as COUNTIF and SUMIF take one: 5, ">5", "<>0", "x", "pos*" (* and ? stand for any letters). */
   function criterion(given) {
@@ -254,6 +295,11 @@
     LOG: math((x, base = 10) => Math.log(positive(x)) / Math.log(positive(base))),
     LOG10: math((x) => Math.log10(positive(x))),
     PI: () => Math.PI,
+    SLOPE: regression('slope'),
+    INTERCEPT: regression('intercept'),
+    RSQ: regression('rsq'),
+    FORECAST: regression('forecast'),
+    'FORECAST.LINEAR': regression('forecast'),
     AND: (list) => { const v = list.flat(Infinity); if (v.includes(PENDING)) return PENDING; const xs = v.filter((x) => x !== null); if (!xs.length) throw new SheetError('#VALUE'); return xs.every(truthy) ? 1 : 0; },
     OR: (list) => { const v = list.flat(Infinity); if (v.includes(PENDING)) return PENDING; const xs = v.filter((x) => x !== null); if (!xs.length) throw new SheetError('#VALUE'); return xs.some(truthy) ? 1 : 0; },
     NOT: (list) => { const v = scalar(list[0]); return v === PENDING ? PENDING : (truthy(v) ? 0 : 1); },
@@ -612,6 +658,12 @@
         // A column's chosen colour goes where the column goes, and with it when it is taken out.
         const colors = Object.fromEntries(Object.entries(chart.colors).map(([l, c]) => [moved(l), c]).filter(([l]) => l && out.y.includes(l)));
         if (Object.keys(colors).length) out.colors = colors; else delete out.colors;
+      }
+      if (chart.err) {
+        // A plotted column's error bars: both it and the column they come from move; either gone, they go.
+        const err = Object.fromEntries(Object.entries(chart.err).map(([l, e]) => [moved(l), moved(e)])
+          .filter(([l, e]) => l && e && out.y.includes(l)));
+        if (Object.keys(err).length) out.err = err; else delete out.err;
       }
       return out;
     }).filter((chart) => chart.x && chart.y.length);

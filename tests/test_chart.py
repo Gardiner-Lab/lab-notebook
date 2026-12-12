@@ -1,9 +1,16 @@
-"""Charts drawn from a table's columns (app/chart.py), kept with the table (content.clean_charts)."""
+"""Charts drawn from a table's columns (app/chart.py) by R (app/rplot.py), kept with the table (content.clean_charts)."""
 
 import io
+import os
+import re
+import tempfile
 from xml.etree import ElementTree
 
-from app import chart, content
+import pytest
+
+from app import chart, content, rplot
+
+pytestmark = pytest.mark.skipif(not rplot.available(), reason='R is not installed (the image and CI have it)')
 
 
 def _table(columns, rows, scale=None, charts=None):
@@ -67,13 +74,22 @@ def test_the_drawing_is_svg_with_its_text_escaped():
     assert 'Value &amp; more: -2 at Sample &lt;x&gt; b (row 2)' in picture
 
 
-def test_kinds_draw_their_marks():
+def _hover(picture):
+    """The hover targets over a drawing's points or bars: what each says."""
+    group = re.search(r'<g class="chart-hover"[^>]*>(.*?)</g></svg>$', picture, re.S)
+    return re.findall(r'<title>(.*?)</title>', group.group(1)) if group else []
+
+
+def test_kinds_draw_their_marks_each_with_its_value_on_hover():
+    script, points = chart.code(GROWTH, _chart('line', y=('B', 'D')))
+    assert points == 6 and 'geom_line(' in script and 'geom_point(' in script and 'legend.position = "top"' in script
     line, _ = chart.svg(GROWTH, _chart('line', y=('B', 'D')))
-    assert line.count('<polyline') == 2 and 'OD600' in line      # two series: a legend
-    scatter, _ = chart.svg(GROWTH, _chart('scatter'))
-    assert '<polyline' not in scatter and scatter.count('<circle') == 3
+    assert 'OD600' in line and len(_hover(line)) == 6               # two series: a legend
+    assert 'OD600: 0.12 at Time 2 (row 2)' in _hover(line)
+    scatter_code, _ = chart.code(GROWTH, _chart('scatter'))
+    assert 'geom_line(' not in scatter_code and 'legend.position = "none"' in scatter_code
     bars, _ = chart.svg(GROWTH, _chart('bar'))
-    assert bars.count('<rect') == 1 + 3                           # the frame, and a bar per row
+    assert len(_hover(bars)) == 3 and bars.count('<rect x=') >= 3     # a bar per row, each with its value
 
 
 def test_nothing_to_plot_says_so():
@@ -88,16 +104,6 @@ def test_one_value_or_all_the_same_still_has_an_axis():
     picture, points = chart.svg(t, _chart('scatter'))
     assert points == 2
     ElementTree.fromstring(picture)
-
-
-def test_nice_ticks():
-    assert chart.nice_ticks(0, 0.24)[2] == [0, 0.05, 0.1, 0.15000000000000002, 0.2, 0.25]
-    assert chart.nice_ticks(-3, 17)[:2] == (-5, 20)
-    assert chart.tick_label(0.15000000000000002, 0.05) == '0.15'
-    assert chart.tick_label(2500000, 500000) == '2.5e+06'
-    # A step of 2.5 is written with its half: 7.5, not 8.
-    assert [chart.tick_label(t, 2.5) for t in chart.nice_ticks(0, 12)[2]] == ['0', '2.5', '5', '7.5', '10', '12.5']
-    assert [chart.tick_label(t, 2) for t in (0, 2, 4)] == ['0', '2', '4']
 
 
 def test_charts_are_kept_with_the_table_only_as_they_should_be():
@@ -180,12 +186,12 @@ def test_a_charts_colours_are_kept_by_column_letter_and_only_good_ones():
 
 def test_a_chosen_colour_draws_its_column_and_the_others_keep_the_palette():
     table = _table([('Day', 'number'), ('WT', 'number'), ('Mutant', 'number')], [[0, 1, 2], [1, 2, 3]])
-    picture = chart.svg(table, _chart(y=('B', 'C'), colors={'C': '#123456'}))[0]
+    picture = chart.svg(table, _chart(y=('B', 'C'), colors={'C': '#123456'}))[0].lower()   # R writes #ABCDEF
     assert '#123456' in picture                     # the mutant's line and markers
     assert chart.PALETTE[0] in picture               # wild type as ever
     assert chart.PALETTE[1] not in picture           # the colour the mutant would have had
-    bars = chart.svg(table, _chart(kind='bar', y=('B',), colors={'B': '#654321'}))[0]
-    assert 'fill="#654321"' in bars
+    bars = chart.svg(table, _chart(kind='bar', y=('B',), colors={'B': '#654321'}))[0].lower()
+    assert 'fill: #654321' in bars
 
 
 # --- colour sets (app/palettes.py) ----------------------------------------------------------------
@@ -217,7 +223,7 @@ def test_a_charts_set_is_kept_if_known_and_colours_its_columns_under_any_chosen_
     for odd in ('trellis', 'Rainbow', 5):
         assert 'palette' not in content.clean_charts([{'id': 'c1', 'x': 'A', 'y': ['B'], 'palette': odd}], 2)[0]
     table = _table([('Day', 'number'), ('WT', 'number'), ('Mutant', 'number')], [[0, 1, 2], [1, 2, 3]])
-    picture = chart.svg(table, _chart(y=('B', 'C'), palette='Dark2', colors={'C': '#123456'}))[0]
+    picture = chart.svg(table, _chart(y=('B', 'C'), palette='Dark2', colors={'C': '#123456'}))[0].lower()
     assert '#1b9e77' in picture and '#123456' in picture        # Dark2's first; the mutant's own colour
     assert '#d95f02' not in picture and chart.PALETTE[0] not in picture
 
@@ -262,7 +268,7 @@ def test_a_chart_given_ones_own_set_keeps_its_colours_in_turn():
     table = _table([('Day', 'number'), ('a', 'number'), ('b', 'number'), ('c', 'number')], [[0, 1, 2, 3]])
     shown = [chart.colour_of(kept, k) for k in range(3)]
     assert shown == ['#aa0000', '#00aa00', '#aa0000']                  # taken in turn
-    assert '#00aa00' in chart.svg(table, kept)[0]
+    assert '#00aa00' in chart.svg(table, kept)[0].lower()
 
 
 def test_the_editor_asks_for_the_sets_and_keeps_ones_own_through_the_api(as_user):
@@ -305,3 +311,107 @@ def test_someone_in_no_lab_cannot_share_a_set(world):
     with pytest.raises(ValueError):
         palettes.save(loner, 'Mine', ['#111111', '#222222'], shared=True)
     assert palettes.save(loner, 'Mine', ['#111111', '#222222'])['shared'] is False
+
+
+# --- the analysis, by R -------------------------------------------------------------------------
+
+REPEATS = _table([('Hour', 'number'), ('OD', 'number'), ('SD', 'number')],
+                 [['0', '0.1', '0.01'], ['0', '0.3', '0.02'], ['1', '0.4', '0.01'], ['1', '0.6', '0.03'], ['2', '0.8', '']])
+
+
+def test_combined_repeats_are_their_mean_with_the_sd_or_se():
+    script, _ = chart.code(REPEATS, _chart('scatter', combine=True, spread='sd'))
+    out = rplot.run(script)['output']
+    # Hour 0: mean 0.2, SD 0.1414; hour 2 has one row, so no SD.
+    assert re.search(r'OD 0 0\.2 0\.1414\d* 2 1, 2', out) and re.search(r'OD 2 0\.8 +NA 1 +5', out), out
+    se = rplot.run(chart.code(REPEATS, _chart('scatter', combine=True, spread='se'))[0])['output']
+    assert re.search(r'OD 0 0\.2 0\.1 2 1, 2', se), se
+    hover = _hover(chart.svg(REPEATS, _chart('scatter', combine=True))[0])
+    assert 'OD: 0.2 ± 0.1414 at Hour 0 (row 1, 2), mean of 2' in hover and len(hover) == 3
+
+
+def test_a_fitted_line_is_the_same_as_slope_and_intercept_in_a_table():
+    t = _table([('x', 'number'), ('y', 'number')], [[str(k + 1), y] for k, y in enumerate(['2', '4', '5', '4', '5'])])
+    script, _ = chart.code(t, _chart('scatter', fit='linear'))
+    assert 'lm(y ~ x' in script and 'geom_smooth(' in script
+    out = rplot.run(script)['output']
+    assert re.search(r'y +2\.2 +0\.6 +0\.6 +5', out), out                 # intercept, slope, R², n: as SLOPE etc.
+    assert 'y = 2.2 + 0.6' in chart.svg(t, _chart('scatter', fit='linear'))[0]   # the equation under the chart
+
+
+def test_log_axes_leave_out_what_they_cannot_show_and_fit_through_logarithms():
+    t = _table([('Hour', 'number'), ('OD', 'number')], [['0', '0'], ['1', '0.1'], ['2', '0.2'], ['3', '0.4']])
+    script, _ = chart.code(t, _chart('line', fit='linear', logY=True))
+    assert 'lm(log10(y) ~ x' in script and 'scale_y_log10()' in script
+    out = rplot.run(script)['output']
+    assert 'Left out 1 value(s) of 0 or less' in out
+    assert re.search(r'OD +-1\.30103 +0\.30103', out), out                         # doubling each hour
+    assert len(_hover(chart.svg(t, _chart('line', logY=True))[0])) == 3
+
+
+def test_error_bars_come_from_the_column_chosen_for_them():
+    script, _ = chart.code(REPEATS, _chart('scatter', err={'B': 'C'}))
+    assert 'err = c(0.01, 0.02, 0.01, 0.03, NA)' in script and 'geom_errorbar(' in script
+    assert 'OD: 0.3 ± 0.02 at Hour 0 (row 2)' in _hover(chart.svg(REPEATS, _chart('scatter', err={'B': 'C'}))[0])
+
+
+def test_the_analysis_is_kept_only_as_it_may_be():
+    kept = content.clean_charts([{'id': 'c1', 'kind': 'line', 'x': 'A', 'y': ['B', 'C'], 'err': {'B': 'D', 'C': 'C', 'Z': 'B'},
+                                  'fit': 'linear', 'logX': True, 'logY': 'yes', 'spread': 'se'}], 4)[0]
+    assert kept['err'] == {'B': 'D'} and kept['fit'] == 'linear' and kept['logX'] is True
+    assert 'logY' not in kept and 'combine' not in kept and 'spread' not in kept
+    combined = content.clean_charts([{'id': 'c1', 'kind': 'bar', 'x': 'A', 'y': ['B'], 'err': {'B': 'C'}, 'combine': True,
+                                      'spread': 'nope', 'fit': 'linear', 'logX': True, 'logY': True}], 3)[0]
+    # Repeats combined bring their own error bars; bars take no fitted line nor a log scale along the bottom.
+    assert combined['combine'] is True and combined['spread'] == 'sd' and combined['logY'] is True
+    assert not {'err', 'fit', 'logX'} & set(combined)
+
+
+def test_nothing_typed_into_a_table_runs_as_r():
+    folder = tempfile.mkdtemp()
+    sneaky = f'"); file.create("{folder}/pwned"); ("\\n`\u2028'
+    t = _table([('Sample', 'text'), (sneaky, 'number')], [[sneaky, '1'], ['b', '2']])
+    script, _ = chart.code(t, _chart('bar', title=sneaky, xLabel=sneaky))
+    picture = rplot.run(script)['svg']
+    ElementTree.fromstring(picture)
+    assert not os.path.exists(f'{folder}/pwned')
+    assert rplot.r_string('a"b\\c\nd') == '"a\\"b\\\\c\\nd"'
+
+
+def test_the_script_runs_as_shown_and_the_same_script_is_drawn_once():
+    script, _ = chart.code(GROWTH, _chart())
+    assert script.startswith('# Chart') and 'library(ggplot2)' in script and 'ggsave("chart.svg"' in script
+    first = rplot.run(script)
+    assert rplot.run(script) is first
+
+
+# --- each chart's R code, on a page of its own ----------------------------------------------------
+
+def _children(client, note_id):
+    return client.get(f'/api/notes/{note_id}/children').get_json()['children']
+
+
+def test_each_chart_has_its_r_code_on_a_page_under_its_own_that_follows_it(as_user):
+    ana = as_user('ana')
+    table = {'type': 'table', 'title': 'Growth', **REPEATS, 'charts': [_chart('scatter', combine=True, title='OD over time')]}
+    page = _page(ana, 'Growth curve', [table])
+    note = ana.get(f'/api/notes/{page["id"]}').get_json()['note']
+    code_id = note['chart_pages']['c1']
+    code = ana.get(f'/api/notes/{code_id}').get_json()['note']
+    assert code['title'] == 'R code: OD over time' and code['chart_code'] and not code['can_edit'] and not code['can_delete']
+    html = ''.join(b['html'] for b in code['content'])
+    assert '<pre><code># Chart "OD over time" of the table "Growth"' in html and 'values &lt;- data.frame(' in html
+    assert '0.1414' in html                                                 # what R printed
+    # It cannot be changed itself.
+    assert ana.put(f'/api/notes/{code_id}', json={'title': 'x', 'content': []}).status_code == 403
+    # It follows the table: a value changed, the chart changed; and it goes with its chart.
+    content_now = note['content']
+    content_now[0]['rows'][4]['cells'][1] = '0.9'
+    r = ana.put(f'/api/notes/{page["id"]}', json={'content': content_now, 'base_version': note['version']})
+    assert r.status_code == 200, r.get_json()
+    assert 'c(0.1, 0.3, 0.4, 0.6, 0.9)' in ''.join(b['html'] for b in ana.get(f'/api/notes/{code_id}').get_json()['note']['content'])
+    saved = r.get_json()['note']
+    saved['content'][0].pop('charts')
+    r = ana.put(f'/api/notes/{page["id"]}', json={'content': saved['content'], 'base_version': saved['version']})
+    assert r.get_json()['note']['chart_pages'] == {}
+    assert ana.get(f'/api/notes/{code_id}').status_code == 404

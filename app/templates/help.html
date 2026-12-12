@@ -221,6 +221,11 @@
             <li>Formulas start with <code>=</code>. Name a column on its own (<code>=B*C</code>) for the same row,
                 a cell as <code>A1</code>, a range as <code>A1:A5</code>. <code>N</code> is the number of reactions,
                 and SUM, MIN, MAX, AVERAGE, ROUND, ABS and IF all work.</li>
+            <li>For a <b>standard curve</b> (a Bradford assay, say), <code>SLOPE</code>, <code>INTERCEPT</code> and
+                <code>RSQ</code> fit a straight line through the standards, as Excel does: <code>=SLOPE(B1:B6, A1:A6)</code>
+                takes the known y values, then the known x values. <code>FORECAST</code> reads a value off the line:
+                with absorbances in B and concentrations in A, <code>=FORECAST(B7, A1:A6, B1:B6)</code> is the
+                concentration of the sample whose absorbance is in B7.</li>
             <li><b>Scale by reactions</b> adds a box at the top: type 6 and a mix for one reaction becomes a mix
                 for six.</li>
         </ol>
@@ -254,8 +259,27 @@
                 click <img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/people.svg" alt="Share"> under it (<img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/person.svg" alt="Stop sharing"> makes it yours alone again). Everyone in a lab with you then finds it under
                 <b>Shared in your lab</b>, with your name on it, to use on their charts; only you can change or
                 remove it. A lab's house colours for posters and papers can live here.</li>
+            <li>Choose what it <b>works out</b>:
+                <ul>
+                    <li><b>Error bars</b>: beside each column you plot, choose the column they come from (an SD
+                        you work out in the table, say).</li>
+                    <li><b>Combine repeats</b>: rows with the same value along the bottom (the three repeats of each
+                        time point) become one point, their mean, with error bars of their standard deviation (SD)
+                        or standard error (SE). Put repeats in rows of their own.</li>
+                    <li><b>Fit a straight line</b> through each column's values, with its equation and R² under the
+                        chart. It is fitted through every value, not only the means, and gives what SLOPE,
+                        INTERCEPT and RSQ give in the table.</li>
+                    <li><b>Log scale</b> along the bottom, up the side, or both. Values of 0 or less cannot be shown
+                        on one and are left out. A line fitted on a log scale is fitted through the logarithms, so
+                        growth that doubles each hour is a straight line.</li>
+                </ul></li>
             <li>Give it a title and axis names if you like; otherwise the axes are named after the columns.</li>
         </ol>
+        <p>Charts are worked out and drawn by <b>R</b>, with ggplot2. Each chart's <b>R code</b> is on a page of its
+           own under the page with the table (<b><img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/code.svg" alt=""> R code</b> under the chart opens it): the code
+           that drew the chart and worked out its numbers, with the table's values in it, and what it printed, such
+           as the means and the fitted line. It is made again whenever the chart or its table changes, and goes when
+           the chart does. Copy it into R or RStudio to get the same chart, change it, or take the analysis further.</p>
         <p>The chart is drawn from the table and changes with it. A scaled column plots its amounts for the
            reactions set, and cells still to be filled in are left out. Move or remove a column and the chart
            follows. Under a chart, <b><img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/pencil.svg" alt=""> Change…</b> changes it and <img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/trash.svg" alt="Remove"> removes it (the table stays).</p>

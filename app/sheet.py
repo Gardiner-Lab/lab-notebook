@@ -348,6 +348,61 @@ def _blank(v):
     return v is None or v == '' or v is PENDING
 
 
+def _fit(known_y, known_x):
+    """The straight line through (x, y) pairs, as Excel's SLOPE, INTERCEPT, RSQ and FORECAST fit it.
+
+    Pairs are taken position by position; a pair with text or a blank in it is left out, as in Excel,
+    and one still to be filled in makes the whole fit wait. Returns (slope, intercept, sxx, sxy, syy).
+    """
+    ys, xs = _flat([known_y]), _flat([known_x])
+    if len(ys) != len(xs):
+        raise SheetError('#N/A: the ranges are not the same size')
+    pts = []
+    for y, x in zip(ys, xs):
+        if y is PENDING or x is PENDING:
+            return PENDING
+        if _is_num(y) and _is_num(x):
+            pts.append((x, y))
+    if len(pts) < 2:
+        raise SheetError('#DIV/0')
+    n = len(pts)
+    mx = sum(p[0] for p in pts) / n
+    my = sum(p[1] for p in pts) / n
+    sxx = sum((x - mx) ** 2 for x, _ in pts)
+    sxy = sum((x - mx) * (y - my) for x, y in pts)
+    syy = sum((y - my) ** 2 for _, y in pts)
+    if sxx == 0:
+        raise SheetError('#DIV/0')
+    slope = sxy / sxx
+    return slope, my - slope * mx, sxx, sxy, syy
+
+
+def _regression(what):
+    def run(args):
+        if what == 'forecast':
+            if len(args) != 3:
+                raise SheetError('#VALUE: FORECAST takes x, the known y values and the known x values')
+            x = _num(args[0])
+            line = _fit(args[1], args[2])
+            if x is PENDING or line is PENDING:
+                return PENDING
+            return line[1] + line[0] * x
+        if len(args) != 2:
+            raise SheetError('#VALUE: it takes the known y values, then the known x values')
+        line = _fit(args[0], args[1])
+        if line is PENDING:
+            return PENDING
+        slope, intercept, sxx, sxy, syy = line
+        if what == 'slope':
+            return slope
+        if what == 'intercept':
+            return intercept
+        if syy == 0:
+            raise SheetError('#DIV/0')
+        return sxy * sxy / (sxx * syy)
+    return run
+
+
 FUNCTIONS: Dict[str, Callable] = {
     'SUM': _over(_total, 0.0),
     'PRODUCT': _over(lambda xs: math.prod(xs) * 1.0, 0.0),
@@ -379,6 +434,11 @@ FUNCTIONS: Dict[str, Callable] = {
     'LOG': _math(lambda x, base=10.0: math.log(_positive(x)) / math.log(_positive(base))),
     'LOG10': _math(lambda x: math.log10(_positive(x))),
     'PI': lambda args: math.pi,
+    'SLOPE': _regression('slope'),
+    'INTERCEPT': _regression('intercept'),
+    'RSQ': _regression('rsq'),
+    'FORECAST': _regression('forecast'),
+    'FORECAST.LINEAR': _regression('forecast'),
     'AND': _logic(all), 'OR': _logic(any), 'NOT': _not,
     'TRUE': lambda args: 1.0, 'FALSE': lambda args: 0.0,
     'CONCAT': _concat,

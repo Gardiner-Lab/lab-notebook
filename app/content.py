@@ -424,6 +424,26 @@ def clean_charts(charts: Any, count: int) -> List[dict]:
                 colors[letter] = colour
         if colors:
             kept['colors'] = colors
+        # Error bars, from another column for a plotted one ({plotted letter: its error's letter}).
+        given = chart.get('err') if isinstance(chart.get('err'), dict) else {}
+        err = {}
+        for letter in ys:
+            source = _column_letter(given.get(letter), count)
+            if source and source != letter:
+                err[letter] = source
+        # The analysis: repeats (rows with the same x) as their mean with SD or SE, a straight line
+        # fitted (not to bars), log axes (the bottom one only for numbers, so not for bars).
+        if chart.get('combine') is True:
+            kept['combine'] = True
+            kept['spread'] = 'se' if chart.get('spread') == 'se' else 'sd'
+        elif err:
+            kept['err'] = err
+        if chart.get('fit') == 'linear' and kept['kind'] != 'bar':
+            kept['fit'] = 'linear'
+        if chart.get('logX') is True and kept['kind'] != 'bar':
+            kept['logX'] = True
+        if chart.get('logY') is True:
+            kept['logY'] = True
         # A colour set for the columns without a colour of their own: a person's own, kept as its colours
         # ('scheme'), or one of app/palettes.py's by name. The usual one is not kept.
         try:

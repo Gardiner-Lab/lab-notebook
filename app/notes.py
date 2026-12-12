@@ -29,7 +29,9 @@ be restored, which is a revision too.
 """
 
 import json
+import logging
 import re
+from html import escape
 from datetime import date
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -289,6 +291,7 @@ def get(person: Person, note_id: str) -> dict:
                        'parent_owner': r['owner']} for r in found if can_view(person, r)]
         share_roots = _share_roots(conn, row)
         shared_root = any(r['id'] == note_id for r in share_roots)
+        chart_code = is_chart_code(conn, note_id)
         backlinks = [r for r in conn.execute(
             "SELECT n.* FROM links l JOIN notes n ON n.id = l.note_id "
             "WHERE l.target_type = 'note' AND l.target_id = ? AND n.deleted_at IS NULL "
@@ -305,9 +308,12 @@ def get(person: Person, note_id: str) -> dict:
             'other_places': len(found) - len(placements),
             # The shared pages it is in, to work on together, and who with.
             'shared_in': [{**r, 'with': _share_labels(conn, r['id'])} for r in share_roots],
-            'can_edit': can_edit(person, row),
+            'can_edit': can_edit(person, row) and not chart_code,
             'can_delete': can_edit(person, row) and row['type'] not in ('notebook', 'library', 'task')
-                          and not (shared_root and row['owner'] != person.username),
+                          and not (shared_root and row['owner'] != person.username) and not chart_code,
+            # A chart's R code page, made from the chart (it cannot be changed itself); a page's charts' ones.
+            'chart_code': chart_code,
+            'chart_pages': _chart_pages(conn, note_id) if '"charts"' in (row['content'] or '') else {},
             'can_add': can_add_under(person, row),
             'can_share': can_share(person, row),
             'has_children': bool(conn.execute(
@@ -698,7 +704,108 @@ def create(person: Person, parent_id: str, title: str, type: str = 'page',
                           space=parent['space'], owner=parent['owner'], by=person.username,
                           parent_id=parent_id, content=blocks, lab=person.lab_id)
     _forget_shares()          # a page added under a shared one is shared too
+    _sync_chart_pages(person, note_id)
     return note_id
+
+
+# --- the R code of a page's charts ----------------------------------------------------
+
+# A chart's "R code" page is under the page with its table, labelled with the chart's id: it shows the
+# R script that drew the chart and worked out its numbers (app/rplot.py), and what it printed. It is made
+# again whenever the page is saved with the chart changed or its table's values, so it cannot be changed
+# itself, and it goes when its chart does.
+CHART_CODE = 'chartCode'
+log = logging.getLogger(__name__)
+
+
+def _tables_of(blocks: list):
+    for b in blocks or []:
+        if b.get('type') == 'section':
+            yield from _tables_of(b.get('blocks'))
+        elif b.get('type') == 'table':
+            yield b
+
+
+def _chart_pages(conn, note_id: str) -> Dict[str, str]:
+    """A page's charts' "R code" pages: {chart id: page id}."""
+    return {r['value']: r['id'] for r in conn.execute(
+        'SELECT n.id, a.value FROM branches b JOIN notes n ON n.id = b.note_id JOIN attributes a ON a.note_id = n.id '
+        'WHERE b.parent_id = ? AND n.deleted_at IS NULL AND a.name = ? ORDER BY b.position', (note_id, CHART_CODE))}
+
+
+def is_chart_code(conn, note_id: str) -> bool:
+    return conn.execute('SELECT 1 FROM attributes WHERE note_id = ? AND name = ? LIMIT 1',
+                        (note_id, CHART_CODE)).fetchone() is not None
+
+
+def chart_code_page(table: dict, chart: dict) -> Tuple[str, list]:
+    """The title and content of a chart's "R code" page: what the chart is, its script, and what that printed."""
+    from app import chart as chart_mod, rplot
+    name = chart.get('title') or content_mod.cell_text(table.get('title') or '').strip() or 'Chart'
+    intro = (f'<p>The R code that draws the chart <b>{escape(name)}</b> and works out its numbers, and what it '
+             'printed. The notebook ran this code to make the chart, from the table\'s values as they are now. '
+             'It is made again whenever the chart or its table changes, so it is not changed here: change '
+             'the chart or the table instead.</p>'
+             '<p>To run it yourself, in R or RStudio: install ggplot2 once (<code>install.packages("ggplot2")</code>), '
+             'then run the code. It prints the same numbers and saves the chart as chart.svg.</p>')
+    script, _ = chart_mod.code(table, chart)
+    if not script:
+        return f'R code: {name}', [{'type': 'text', 'html': intro + f'<p>{escape(chart_mod.NOTHING)}</p>'}]
+    try:
+        output = rplot.run(script)['output']
+    except rplot.RError as err:
+        output = str(err)
+    printed = (f'<pre>{escape(output, quote=False)}</pre>' if output.strip()
+               else '<p>It printed nothing: this chart works nothing out beyond drawing the values.</p>')
+    return f'R code: {name}', [
+        {'type': 'text', 'html': intro},
+        {'type': 'text', 'html': f'<h3>Code</h3><pre><code>{escape(script, quote=False)}</code></pre>'},
+        {'type': 'text', 'html': f'<h3>Output</h3>{printed}'},
+    ]
+
+
+def sync_chart_pages(person: Person, note_id: str) -> None:
+    """Make, update or remove the "R code" pages of a page's charts, to match its tables as saved."""
+    with connect() as conn:
+        row = _row(conn, note_id)
+        if row is None or row['deleted_at'] or is_chart_code(conn, note_id):
+            return
+        have = _chart_pages(conn, note_id)
+    if '"charts"' not in (row['content'] or '') and not have:
+        return
+    made: Dict[str, Tuple[str, list]] = {}
+    for table in _tables_of(json.loads(row['content'] or '[]')):
+        for chart in table.get('charts') or []:
+            if chart.get('id') and chart['id'] not in made:
+                made[chart['id']] = chart_code_page(table, chart)      # R runs here, not inside the database's write
+    with connect() as conn:
+        for cid, (title, blocks) in made.items():
+            body = json.dumps(content_mod.clean_blocks(blocks, username=person.username))
+            if cid in have:
+                page = _row(conn, have[cid])
+                if page['title'] == title and page['content'] == body:
+                    continue
+                number = _keep_revision(conn, page['id'], title, body, person.username, 'edited')
+                conn.execute('UPDATE notes SET title = ?, content = ?, search_text = ?, revision = ?, '
+                             'version = version + 1, updated_by = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+                             (title, body, content_mod.plain_text(json.loads(body)), number, person.username, page['id']))
+            else:
+                page_id = _create(conn, title=title, type='page', space=row['space'], owner=row['owner'],
+                                  by=person.username, parent_id=note_id, content=json.loads(body),
+                                  lab=row['lab'] if 'lab' in row.keys() else None)
+                _label(conn, page_id, CHART_CODE, cid)
+        for cid, page_id in have.items():
+            if cid not in made:
+                conn.execute('UPDATE notes SET deleted_at = CURRENT_TIMESTAMP, deleted_by = ?, deleted_root = ? '
+                             'WHERE id = ? AND deleted_at IS NULL', (person.username, page_id, page_id))
+
+
+def _sync_chart_pages(person: Person, note_id: str) -> None:
+    """As sync_chart_pages, but a chart's code page that cannot be made does not stop the page being saved."""
+    try:
+        sync_chart_pages(person, note_id)
+    except Exception:           # noqa: BLE001 - the page itself is saved; its charts' code pages follow next time
+        log.exception('The R code pages of the charts on %s could not be made', note_id)
 
 
 def _index_links(conn, note_id: str, blocks: list) -> None:
@@ -732,6 +839,9 @@ def save(person: Person, note_id: str, title: Optional[str] = None, content: Opt
         raise Forbidden('This notebook is not yours to open')
     if not can_edit(person, row):
         raise Forbidden('You can read this note but not change it')
+    with connect() as conn:
+        if is_chart_code(conn, note_id):
+            raise Forbidden("This page is a chart's R code: it changes with the chart and its table, so change those instead")
     if base_version is not None and int(base_version) != row['version']:
         raise Stale(get(person, note_id))
     new_title = (title.strip()[:200] or 'Untitled') if isinstance(title, str) else row['title']
@@ -751,6 +861,7 @@ def save(person: Person, note_id: str, title: Optional[str] = None, content: Opt
                      'version = version + 1, updated_by = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
                      (new_title, body, content_mod.plain_text(blocks), number, person.username, note_id))
         _index_links(conn, note_id, blocks)
+    _sync_chart_pages(person, note_id)
     return get(person, note_id)
 
 
@@ -1115,6 +1226,7 @@ def restore(person: Person, note_id: str, number: int) -> dict:
                      (r['title'], r['content'], content_mod.plain_text(json.loads(r['content'])), new,
                       person.username, note_id))
         _index_links(conn, note_id, json.loads(r['content']))
+    _sync_chart_pages(person, note_id)
     return get(person, note_id)
 
 

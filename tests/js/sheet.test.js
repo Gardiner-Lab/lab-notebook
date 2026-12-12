@@ -39,6 +39,21 @@ const words = table(['text', 'number'], [['pos', '1'], ['Pos 2', '2'], ['neg', '
 words.rows.push({ cells: ['=COUNTIF(A1:A3,"pos*")', '=SUMIF(A1:A3,"POS",B1:B3)'] });
 assert.deepStrictEqual(shown(words)[3], ['2', '1']);
 
+// SLOPE, INTERCEPT, RSQ and FORECAST fit a line as Excel does: x 1-5 in A, y in B, formulas down C
+// (slope 0.6, intercept 2.2, R² 0.6). The same cases as tests/test_sheet.py.
+const curve = (formulas, ys = ['2', '4', '5', '4', '5']) => shown(table(['number', 'number', 'text'],
+  ys.map((y, k) => [String(k + 1), y, formulas[k] || '']))).map((r) => r[2]);
+assert.deepStrictEqual(curve(['=SLOPE(B1:B5,A1:A5)', '=INTERCEPT(B1:B5,A1:A5)', '=RSQ(B1:B5,A1:A5)',
+  '=FORECAST(6,B1:B5,A1:A5)', '=FORECAST.LINEAR(6,B:B,A:A)']), ['0.6', '2.2', '0.6', '5.8', '5.8']);
+assert.strictEqual(curve(['=FORECAST(0.35,A1:A5,B1:B5)'], ['0.05', '0.1', '0.15', '0.2', '0.25'])[0], '7');
+assert.ok(curve(['=SLOPE(B1:B5,A1:A4)'])[0].startsWith('#N/A'));
+assert.strictEqual(curve(['=SLOPE(B1:B1,A1:A1)'])[0], '#DIV/0');
+assert.strictEqual(curve(['=SLOPE(B1:B5,A1:A5)'], ['1', '1', '1', '1', '1'])[0], '0');
+assert.strictEqual(curve(['=RSQ(B1:B5,A1:A5)'], ['1', '1', '1', '1', '1'])[0], '#DIV/0');
+assert.ok(curve(['=SLOPE(B1:B5)'])[0].startsWith('#VALUE'));
+assert.strictEqual(curve(['=SLOPE(B1:B5,A1:A5)'], ['2', '4', '5', '4', ''])[0], '');
+assert.strictEqual(curve(['=SLOPE(B1:B5,A1:A5)'], ['2', '4', 'n/a', '6', '8'])[0], '1.4');
+
 // A column's formula is written for its first row and fills down, as in Excel: each row adds up its
 // own cells, and a $ keeps a row where it is. A cell's own formula stays as written.
 const filled = table([{ kind: 'number' }, { kind: 'number' }, { kind: 'formula', formula: '=SUM(A1:B1)' },
@@ -133,6 +148,15 @@ assert.strictEqual(Sheet.colName(27), 'AB');
   assert.deepStrictEqual(t.charts.map((c) => [c.x, c.y]), [['A', ['B']]]);
   Sheet.removeColumn(t, 1);                               // nothing left to plot: no charts at all
   assert.strictEqual(t.charts, undefined);
+  // Error bars from another column follow both columns, and go when either does.
+  const e = table(['number', 'number', 'number', 'number'], [['1', '2', '0.1', '3']]);
+  e.charts = [{ id: 'c1', kind: 'scatter', x: 'A', y: ['B', 'D'], err: { B: 'C', D: 'C' } }];
+  Sheet.moveColumn(e, 2, 0);                              // C goes first: C->A, A->B, B->C
+  assert.deepStrictEqual(e.charts[0].err, { C: 'A', D: 'A' });
+  Sheet.removeColumn(e, 3);                               // D goes, and its error bars with it
+  assert.deepStrictEqual(e.charts[0].err, { C: 'A' });
+  Sheet.removeColumn(e, 0);                               // the error column goes: no error bars left
+  assert.strictEqual(e.charts[0].err, undefined);
   const plain = table(['text', 'number'], [['a', '1']]);
   Sheet.moveColumn(plain, 0, 1);
   assert.strictEqual(plain.charts, undefined);            // a table without charts gets none

@@ -57,6 +57,29 @@ def test_excel_functions_and_operators():
     assert shown(words)[3] == ['2', '1']
 
 
+def _curve(formulas, ys=('2', '4', '5', '4', '5')):
+    """x 1-5 in A, y in B, formulas down C: the fit of y on x is slope 0.6, intercept 2.2, R² 0.6."""
+    rows = [[str(k + 1), ys[k], formulas[k] if k < len(formulas) else ''] for k in range(5)]
+    return [r[2] for r in shown(table(['number', 'number', 'text'], rows))]
+
+
+def test_standard_curve_functions():
+    """SLOPE, INTERCEPT, RSQ and FORECAST fit a line as Excel does: the same cases as tests/js/sheet.test.js."""
+    assert _curve(['=SLOPE(B1:B5,A1:A5)', '=INTERCEPT(B1:B5,A1:A5)', '=RSQ(B1:B5,A1:A5)',
+                   '=FORECAST(6,B1:B5,A1:A5)', '=FORECAST.LINEAR(6,B:B,A:A)']) == ['0.6', '2.2', '0.6', '5.8', '5.8']
+    # A Bradford curve read backwards: the concentration (A) of an unknown absorbance, from the standards.
+    assert _curve(['=FORECAST(0.35,A1:A5,B1:B5)'], ('0.05', '0.1', '0.15', '0.2', '0.25'))[0] == '7'
+    # Ranges of different sizes, one point, x all the same, y all the same (no R²), wrong arguments.
+    assert _curve(['=SLOPE(B1:B5,A1:A4)'])[0].startswith('#N/A')
+    assert _curve(['=SLOPE(B1:B1,A1:A1)'])[0] == '#DIV/0'
+    assert _curve(['=SLOPE(B1:B5,A1:A5)'], ('1', '1', '1', '1', '1'))[0] == '0'
+    assert _curve(['=RSQ(B1:B5,A1:A5)'], ('1', '1', '1', '1', '1'))[0] == '#DIV/0'
+    assert _curve(['=SLOPE(B1:B5)'])[0].startswith('#VALUE')
+    # A y still to be filled in makes the fit wait; text in a pair leaves that pair out, as in Excel.
+    assert _curve(['=SLOPE(B1:B5,A1:A5)'], ('2', '4', '5', '4', ''))[0] == ''
+    assert _curve(['=SLOPE(B1:B5,A1:A5)'], ('2', '4', 'n/a', '6', '8'))[0] == '1.4'
+
+
 def test_a_column_formula_fills_down():
     """Written for the first row, as in Excel: each row its own cells; $ keeps a row; a cell's own formula stays."""
     filled = table([{'kind': 'number'}, {'kind': 'number'}, {'kind': 'formula', 'formula': '=SUM(A1:B1)'},

@@ -786,6 +786,11 @@ span.task-priority { cursor: default; }
 .chart-field > span:first-child { font-weight: 600; }
 .chart-y { display: flex; flex-direction: column; gap: .15rem; }
 .chart-y-row { display: flex; align-items: center; gap: .4rem; }
+.chart-err { font-size: .85rem; max-width: 16rem; }
+.chart-analysis { display: flex; flex-direction: column; gap: .3rem; }
+.chart-analysis-row { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.chart-analysis .hint { font-weight: normal; }
+.chart-analysis .checkbox { white-space: normal; }
 .chart-colour { width: 2rem; height: 1.4rem; padding: 0; border: 1px solid var(--border, #d8d0c4); border-radius: 4px; background: none; cursor: pointer; }
 .chart-presets { display: flex; flex-direction: column; gap: .45rem; }
 .chart-preset-group { display: flex; flex-direction: column; gap: .2rem; }
@@ -812,3 +817,7 @@ span.task-priority { cursor: default; }
 .chart-preset-by { text-align: center; color: var(--muted, #6f665c); font-size: .68rem; line-height: 1.1; max-width: 6rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chart-preset-by .tt-glyph { width: .95em; height: .95em; vertical-align: -.15em; }
 .chart-builder-colour .tt-glyph, .chart-y-row .tt-glyph { width: 1em; height: 1em; }
+
+/* Code in text (a chart's R code page): long lines scroll within the box rather than past the page. */
+.text-block pre { overflow-x: auto; max-width: 100%; background: #faf7f2; border: 1px solid #efe9df; border-radius: 6px;
+  padding: .6rem .8rem; font-size: .82rem; line-height: 1.45; }
