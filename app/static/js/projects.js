@@ -54,14 +54,14 @@ const MeetingWeek = {
       el('div', { class: 'library-head week-head' },
         el('h1', {}, glyph('calendar'), ' Meetings'),
         el('span', { class: 'week-nav' },
-          el('button', { class: 'btn btn-secondary btn-sm', title: 'The week before', onclick: () => go(addDays(data.start, -7)) }, '‹'),
+          el('button', { class: 'btn btn-secondary btn-sm', title: 'The week before', onclick: () => go(addDays(data.start, -7)) }, glyph('chevron-left')),
           el('button', { class: 'btn btn-secondary btn-sm', onclick: () => go(mondayOf(data.today)) }, 'This week'),
-          el('button', { class: 'btn btn-secondary btn-sm', title: 'The week after', onclick: () => go(addDays(data.start, 7)) }, '›'),
+          el('button', { class: 'btn btn-secondary btn-sm', title: 'The week after', onclick: () => go(addDays(data.start, 7)) }, glyph('chevron-right')),
           el('b', { class: 'week-label' }, `Week ${isoWeek(data.start)} · ${dayMonthYear(data.start)} – ${dayMonthYear(data.end)}`)),
         el('span', { class: 'week-actions' },
           el('button', { class: 'btn btn-secondary btn-sm', onclick: () => Meetings.list() }, 'All meetings…'),
           el('button', { class: 'btn btn-primary btn-sm', onclick: () => Meetings.edit(null, { day: data.start <= data.today && data.today <= data.end ? data.today : data.start }) },
-            '＋ New meeting'))),
+            glyph('add'), ' New meeting'))),
       el('p', { class: 'hint' }, 'The meetings you set up or are invited to. Click one to open its page: the agenda, who came, notes and action items. Drag over a day’s time to set up a new one then.'),
       this.grid(days, data));
   },
@@ -188,7 +188,7 @@ const Projects = {
     try { data = await api('GET', '/projects'); } catch (err) { put(box, el('p', { class: 'hint' }, err.message)); return; }
     put(box,
       el('div', { class: 'library-head' }, el('h1', {}, glyph('cube'), ' Projects'),
-        el('button', { class: 'btn btn-primary btn-sm', onclick: () => this.editProject(null, data.invitable) }, '＋ New project')),
+        el('button', { class: 'btn btn-primary btn-sm', onclick: () => this.editProject(null, data.invitable) }, glyph('add'), ' New project')),
       el('p', { class: 'hint' }, 'Work packages and their tasks, what waits for what, and a Gantt chart of it. ',
         'Everyone in a project adds and changes its tasks, and can put them on a meeting\'s agenda or a day of their notebook.'),
       data.projects.length ? el('div', { class: 'project-cards' }, data.projects.map((p) => el('a', {
@@ -263,7 +263,7 @@ const Projects = {
       el('td', { class: 'hint' }, t.after.map((a) => `${titleOf[a.id] || '?'}${lagLabel(a.lag)}`).join(', ')),
       el('td', { class: 'nowrap' },
         el('button', { class: 'icon-btn', title: 'Change this task', onclick: () => this.editTask(project, t) }, glyph('pencil')),
-        el('button', { class: 'icon-btn', title: 'Add a subtask', onclick: () => this.editTask(project, null, { wp_id: t.wp_id, parent_id: t.id }) }, '＋')));
+        el('button', { class: 'icon-btn', title: 'Add a subtask', onclick: () => this.editTask(project, null, { wp_id: t.wp_id, parent_id: t.id }) }, glyph('add'))));
     const wpBlock = (wp) => {
       const mine = rows.filter((r) => r.t && r.t.wp_id === wp.id);
       return el('section', { class: 'wp-card', style: `--c:${wp.colour}` },
@@ -271,7 +271,7 @@ const Projects = {
           el('span', { class: 'wp-dot' }), el('b', { class: 'wp-title', text: wp.title }),
           el('span', { class: 'hint' }, wp.start ? ` ${dayMonthYear(wp.start)} – ${dayMonthYear(wp.end)} · ${wp.done} of ${wp.tasks} done` : ' no tasks yet'),
           el('span', { class: 'wp-actions' },
-            el('button', { class: 'btn btn-secondary btn-sm', onclick: () => this.editTask(project, null, { wp_id: wp.id }) }, '＋ Task'),
+            el('button', { class: 'btn btn-secondary btn-sm', onclick: () => this.editTask(project, null, { wp_id: wp.id }) }, glyph('add'), ' Task'),
             el('button', { class: 'btn btn-secondary btn-sm', title: 'The meeting agendas and pages this work package was put on, and what was written there',
               onclick: () => this.discussedWp(wp) }, 'Talked about…'),
             el('button', { class: 'icon-btn', title: 'Rename or describe this work package', onclick: () => this.editWp(project, wp) }, glyph('pencil')),
@@ -294,7 +294,7 @@ const Projects = {
         'A task that waits for others starts the day after they finish, or the same day if you set it to carry straight on; change when one finishes, or tick it done, and what waits for it moves too.'),
       project.tasks.length ? Gantt.render(project, wpOf) : null,
       project.workpackages.map(wpBlock),
-      el('div', { class: 'wp-add' }, el('button', { class: 'btn btn-primary btn-sm', onclick: () => this.editWp(project, null) }, '＋ Work package')));
+      el('div', { class: 'wp-add' }, el('button', { class: 'btn btn-primary btn-sm', onclick: () => this.editWp(project, null) }, glyph('add'), ' Work package')));
   },
 
   editProject(project, invitable = []) {
@@ -569,7 +569,7 @@ const Projects = {
         el('span', { class: 'hint' }, ` (${a.done_on ? 'done' : 'ends'} ${dayMonthYear(a.done_on || a.end)}${a.lag === -1 ? ', same day' : a.lag ? `, +${a.lag} d` : ''})`)])) : null,
       t.waiting.length ? el('div', {}, el('span', { class: 'hint' }, 'Waiting for it: '), t.waiting.map((a, i) => [i ? ', ' : '', link(a)])) : null,
       t.subtasks.length ? el('div', {}, el('span', { class: 'hint' }, 'Subtasks: '), t.subtasks.map((a, i) => [i ? ', ' : '', link(a),
-        a.done_on ? ' ✓' : ''])) : null,
+        a.done_on ? [' ', glyph('check')] : null])) : null,
       el('details', { class: 'task-discussed', open: t.discussed.length > 0 || null },
         el('summary', {}, `Talked about (${t.discussed.length})`),
         this.discussedList(t.discussed, null, 'Not on any meeting agenda or page yet. On a meeting\'s page (or a day), press Task… and choose it.')),
@@ -743,7 +743,7 @@ const Gantt = {
       el('div', { class: 'gantt-head' }, el('b', {}, 'Gantt chart'),
         el('span', { class: 'hint' }, `${dayMonthYear(isoOf(Math.min(...starts)))} – ${dayMonthYear(isoOf(Math.max(...ends)))}`),
         el('button', { class: 'btn btn-secondary btn-sm', title: 'Save the chart as a PDF (with a table of the tasks), a picture or a drawing',
-          onclick: () => this.exportDialog(project, svg) }, '⤓ Export chart')),
+          onclick: () => this.exportDialog(project, svg) }, glyph('save'), ' Export chart')),
       el('div', { class: 'gantt-scroll' }, svg),
       el('p', { class: 'hint' }, 'Bars are tasks, coloured by work package (paler when done), black brackets tasks with subtasks; arrows run from a task to what waits for it. Today is the red line.'));
   },

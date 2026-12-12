@@ -39,6 +39,8 @@ function h(tag, attrs = {}, ...children) {
   for (const c of children.flat()) if (c != null && c !== false) node.append(c);
   return node;
 }
+// A Trellis Tools glyph, from the suite's copies beside this script.
+const glyph = (name) => h('img', { class: 'tt-glyph', src: new URL(`../trellis/glyphs/${name}.svg`, import.meta.url).href, alt: '' });
 const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const even = (n) => Math.max(2, Math.round(n / 2) * 2);
@@ -228,18 +230,18 @@ export function mount(host, { url, filename, attach = null }) {
   const backgroundChoice = h('select', { class: 'm3d-select', title: 'The background, in the viewer and the video',
     onchange: (e) => setBackground(e.target.value) },
   Object.keys(BACKGROUNDS).map((k) => h('option', { value: k, text: k[0].toUpperCase() + k.slice(1) })));
-  const previewButton = button('▶ Turn', 'Turn it round as the video will (again to stop)', () => setPreview(!state.preview));
+  const previewButton = button([glyph('play'), ' Turn'], 'Turn it round as the video will (again to stop)', () => setPreview(!state.preview));
   const setPreview = (on) => {
     state.preview = on;
-    previewButton.textContent = on ? '■ Stop' : '▶ Turn';
+    previewButton.replaceChildren(glyph(on ? 'stop' : 'play'), on ? ' Stop' : ' Turn');
     previewButton.classList.toggle('active', on);
   };
   bar.append(
-    button('⟲ Reset', 'Back to the whole model, from the front', () => fit()),
+    button([glyph('fit'), ' Reset'], 'Back to the whole model, from the front', () => fit()),
     h('span', { class: 'm3d-sep' }),
-    button('↻ Tip forward', 'Lying down? Tip it a quarter turn forward', () => turn(new THREE.Vector3(1, 0, 0), Math.PI / 2)),
-    button('↻ Tip sideways', 'Tip it a quarter turn to the side', () => turn(new THREE.Vector3(0, 0, 1), Math.PI / 2)),
-    button('↕ Flip', 'Upside down? Turn it over', () => turn(new THREE.Vector3(1, 0, 0), Math.PI)),
+    button([glyph('refresh'), ' Tip forward'], 'Lying down? Tip it a quarter turn forward', () => turn(new THREE.Vector3(1, 0, 0), Math.PI / 2)),
+    button([glyph('refresh'), ' Tip sideways'], 'Tip it a quarter turn to the side', () => turn(new THREE.Vector3(0, 0, 1), Math.PI / 2)),
+    button([glyph('flip'), ' Flip'], 'Upside down? Turn it over', () => turn(new THREE.Vector3(1, 0, 0), Math.PI)),
     h('span', { class: 'm3d-sep' }),
     backgroundChoice, previewButton,
     button('Picture', 'Save this view as a PNG, at the video size chosen', () => picture().catch(fail)),
@@ -258,11 +260,11 @@ export function mount(host, { url, filename, attach = null }) {
     select('direction', 'Direction', [[1, 'Clockwise, seen from above'], [-1, 'Anticlockwise, seen from above']], 1));
   const progress = h('progress', { class: 'm3d-progress', max: 1, value: 0, hidden: true });
   const note = h('p', { class: 'hint m3d-note' });
-  const record = h('button', { class: 'btn btn-primary btn-sm', type: 'button', onclick: () => (state.busy ? state.abort?.() : video()) }, '● Record');
+  const record = h('button', { class: 'btn btn-primary btn-sm', type: 'button', onclick: () => (state.busy ? state.abort?.() : video()) }, glyph('record'), ' Record');
   const saved = h('div', { class: 'm3d-saved' });
   panel.append(
     h('div', { class: 'm3d-panel-head' }, h('b', {}, 'Video of it turning'),
-      h('button', { class: 'icon-btn', type: 'button', title: 'Close', onclick: () => togglePanel(false) }, '✕')),
+      h('button', { class: 'icon-btn', type: 'button', title: 'Close', onclick: () => togglePanel(false) }, glyph('close'))),
     h('p', { class: 'hint' }, 'It starts from the view you see now, inside the frame: turn, move and zoom it there first. ',
       'The camera goes round the model’s upright axis, through the middle of the view.'),
     fields, record, progress, note, saved);
@@ -294,7 +296,7 @@ export function mount(host, { url, filename, attach = null }) {
   const baseName = filename.replace(/\.[^.]+$/, '') || 'model';
   const offer = (blob, name) => {
     const href = URL.createObjectURL(blob);
-    const link = h('a', { href, download: name, class: 'btn btn-secondary btn-sm' }, `⤓ ${name}`);
+    const link = h('a', { href, download: name, class: 'btn btn-secondary btn-sm' }, glyph('save'), ` ${name}`);
     saved.replaceChildren(h('span', { class: 'hint' }, `Saved (${(blob.size / 1048576).toFixed(1)} MB). Again: `), link);
     link.click();
     // Kept while the viewer is open, to save again.
@@ -355,7 +357,7 @@ export function mount(host, { url, filename, attach = null }) {
     const angleAt = (i) => direction * THREE.MathUtils.degToRad(degrees) * (full ? i / frames : ease(i / (frames - 1)));
     let cancelled = false;
     state.abort = () => { cancelled = true; };
-    record.textContent = '■ Cancel';
+    record.replaceChildren(glyph('stop'), ' Cancel');
     progress.hidden = false;
     progress.value = 0;
     fields.querySelectorAll('select').forEach((s) => { s.disabled = true; });
@@ -379,7 +381,7 @@ export function mount(host, { url, filename, attach = null }) {
       else saved.replaceChildren(h('span', { class: 'hint' }, 'Stopped; nothing saved.'));
     } finally {
       state.abort = null;
-      record.textContent = '● Record';
+      record.replaceChildren(glyph('record'), ' Record');
       progress.hidden = true;
       fields.querySelectorAll('select').forEach((s) => { s.disabled = false; });
     }
@@ -462,10 +464,10 @@ export function mount(host, { url, filename, attach = null }) {
       try { await work(); } catch (err) { fail(err); } finally {
         state.busy = false;
         buttonEl.disabled = false;
-        buttonEl.textContent = label;
+        buttonEl.replaceChildren(...label());
       }
     };
-    const save = button('⤓ GLB', 'Save it as a GLB file, which most 3D programs open', () => working(save, '⤓ GLB', async () => {
+    const save = button([glyph('save'), ' GLB'], 'Save it as a GLB file, which most 3D programs open', () => working(save, () => [glyph('save'), ' GLB'], async () => {
       const blob = await convert();
       const href = URL.createObjectURL(blob);
       h('a', { href, download: glbName }).click();

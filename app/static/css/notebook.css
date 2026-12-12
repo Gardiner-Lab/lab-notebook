@@ -292,6 +292,10 @@ div.step-text:empty::before { content: attr(data-placeholder); color: var(--mute
 .format-bar .colour-a { display: inline-block; background: var(--tt-sunk); color: var(--tt-text);
     border-radius: .2rem; padding: 0 .25rem; font-weight: 700; line-height: 1.2; }
 .format-bar .marker-a { background: #fef08a; color: var(--tt-text); border-radius: .2rem; padding: 0 .2rem; }
+/* The suite's icons are drawn in brown and green for light pages; on this dark bar they are white, as its letters are.
+   The marker keeps its colours while it is on (it then sits on its colour), as do the light menus that open from the bar. */
+.format-bar button .tt-glyph { filter: brightness(0) invert(1); }
+.format-bar button.on .marker-a .tt-glyph, .format-bar .format-swatches .tt-glyph, .format-bar .link-box .tt-glyph { filter: none; }
 .format-swatches { position: absolute; top: 100%; left: 0; margin-top: .3rem; display: flex; gap: .2rem; padding: .3rem;
     background: #fff; border: 1px solid var(--border); border-radius: .4rem; box-shadow: 0 4px 12px rgba(0,0,0,.15); }
 .format-swatches[hidden] { display: none; }
@@ -474,6 +478,7 @@ div.step-text:empty::before { content: attr(data-placeholder); color: var(--mute
     background: var(--card); border-radius: .4rem; cursor: pointer; color: var(--text); display: inline-flex;
     align-items: center; justify-content: center; }
 .markup-btn:hover { background: var(--hover); }
+.markup-btn .tt-glyph { width: 1.3em; height: 1.3em; vertical-align: -.3em; }
 .markup-btn.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); background: var(--accent-soft); }
 .markup-btn.swatch { min-width: 1.7rem; width: 1.7rem; height: 1.7rem; border-radius: 50%; border: 2px solid var(--tt-border); margin: .2rem; }
 .markup-btn.swatch.on { box-shadow: 0 0 0 3px var(--accent); }

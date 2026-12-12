@@ -8,7 +8,7 @@
  * marks drawn on (app/attachments.py), so opening it again brings the marks
  * back to change.
  *
- * Numbering (① Number): click spots on the photo, plants say, and each gets
+ * Numbering (the numbered-circle tool): click spots on the photo, plants say, and each gets
  * the next number, with a row in a table beside the photo to say what it is.
  * The numbers are not drawn into the picture: they belong to the page's
  * numbered photo (a gel block), which shows them over it, as gel lanes are.
@@ -23,10 +23,10 @@
 const Markup = {
   COLOURS: [['#ef4444', 'Red'], ['#facc15', 'Yellow'], ['#22c55e', 'Green'], ['#3b82f6', 'Blue'],
     ['#ffffff', 'White'], ['#111827', 'Black']],
-  TOOLS: [['pen', '✎', 'Draw freehand'], ['highlight', '▰', 'Highlight'], ['arrow', '↗', 'Arrow'],
-    ['line', '╱', 'Line'], ['rect', '▭', 'Box'], ['ellipse', '◯', 'Ellipse'], ['text', 'T', 'Write text'],
-    ['number', '①', 'Number spots (plants, colonies…): click each in turn, and say what it is in the table; click a number to take it away'],
-    ['erase', '⌫', 'Rub out a mark: click or drag over it']],
+  TOOLS: [['pen', 'pencil', 'Draw freehand'], ['highlight', 'highlighter', 'Highlight'], ['arrow', 'arrow-draw', 'Arrow'],
+    ['line', 'stroke', 'Line'], ['rect', 'rect', 'Box'], ['ellipse', 'ellipse', 'Ellipse'], ['text', 'T', 'Write text'],
+    ['number', 'number', 'Number spots (plants, colonies…): click each in turn, and say what it is in the table; click a number to take it away'],
+    ['erase', 'eraser', 'Rub out a mark: click or drag over it']],
   SIZES: [[1, 'Thin'], [2, 'Medium'], [4, 'Thick']],
 
   async open({ attachmentId, spots = null, onSaved }) {
@@ -217,7 +217,7 @@ const Markup = {
     };
     const button = (group, value, label, title, on) => {
       const b = el('button', { class: `markup-btn${on ? ' on' : ''}`, 'data-group': group, title, type: 'button',
-        onclick: () => choose(group, value, b) }, label);
+        onclick: () => choose(group, value, b) }, group === 'tool' && label !== 'T' ? glyph(label) : label);
       return b;
     };
     const step = (from, to) => {
@@ -229,8 +229,8 @@ const Markup = {
       draw();
       side();
     };
-    const undoBtn = el('button', { class: 'markup-btn', title: 'Undo (Ctrl+Z)', type: 'button', onclick: () => step(undo, redo) }, '↶');
-    const redoBtn = el('button', { class: 'markup-btn', title: 'Redo (Ctrl+Y)', type: 'button', onclick: () => step(redo, undo) }, '↷');
+    const undoBtn = el('button', { class: 'markup-btn', title: 'Undo (Ctrl+Z)', type: 'button', onclick: () => step(undo, redo) }, glyph('undo'));
+    const redoBtn = el('button', { class: 'markup-btn', title: 'Redo (Ctrl+Y)', type: 'button', onclick: () => step(redo, undo) }, glyph('redo'));
     const bar = el('div', { class: 'markup-bar' },
       el('span', { class: 'markup-group' }, this.TOOLS.map(([v, l, t]) => button('tool', v, l, t, v === tool))),
       el('span', { class: 'markup-group' }, this.COLOURS.map(([v, name]) => {

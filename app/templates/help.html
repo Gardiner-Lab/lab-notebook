@@ -98,14 +98,14 @@
         <p>Each week of your notebook can have one to-do list, a page of its own that shows under every day
            page of that week: a task added or ticked on Tuesday is there on Thursday too.</p>
         <ol class="steps">
-            <li>On any day page, press <b>＋ Week's to-do</b>. The list for that week (Monday to Sunday) is made,
+            <li>On any day page, press <b><img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/steps.svg" alt=""> Add week's to-do</b>. The list for that week (Monday to Sunday) is made,
                 with any tasks moved on to it from last week, and put under each day of the week; a day you
                 start later in the week gets it too. On a week that has one, the button opens it.</li>
             <li>Type a task; <b>Enter</b> starts the next, <b>Backspace</b> in an empty one removes it. Type
                 <code>@</code> to tag a plasmid, a stock, a seed lot, a track or a page, as in any text: the
                 to-do list then shows on that record as linking to it.</li>
             <li>Tick a task when it is done: the tick says who and when.</li>
-            <li><b>→ Next week</b> moves a task still to do on to next week's list. It stays on this week's,
+            <li><b><img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/arrow-right.svg" alt=""> Next week</b> moves a task still to do on to next week's list. It stays on this week's,
                 greyed out and marked as moved, and is on next week's list as soon as that is made, saying
                 which week it came from. <b>Bring back</b> undoes it, while it is not ticked there.</li>
         </ol>
@@ -121,8 +121,8 @@
            action items.</p>
         <ol class="steps">
             <li>Open the <b>Meetings</b> tab at the top (or the <b>Meetings</b> button under <b>Today</b>): your week of
-                meetings on a schedule, a column per day, with ‹ and › to the weeks before and after. Press
-                <b>＋ New meeting</b> there (or drag over the time on a day, as in Booking, to start one at that time; the whole day is there, from 00:00 to 24:00, opened at the hours of the week's meetings), or <b>＋ Meeting</b> on a day page to set one up on that day. Click a meeting to
+                meetings on a schedule, a column per day, with <img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/chevron-left.svg" alt=""> and <img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/chevron-right.svg" alt=""> to the weeks before and after. Press
+                <b><img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/add.svg" alt=""> New meeting</b> there (or drag over the time on a day, as in Booking, to start one at that time; the whole day is there, from 00:00 to 24:00, opened at the hours of the week's meetings), or <b><img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/people.svg" alt=""> Add meeting</b> on a day page to set one up on that day. Click a meeting to
                 open its page; a page for a week further ahead is made when you open it.</li>
             <li>Give it a title, the first date, the time, where it is and an agenda (one point per line: on each
                 page every point gets a box of its own for its minutes), and choose how often it
@@ -138,7 +138,7 @@
                 agenda (see <a href="#projects">Projects</a>), and put what is to be done under <b>Action items</b>, where <code>@</code> tags
                 a plasmid, a stock, a seed lot, a track or a page.</li>
         </ol>
-        <p><b>→ My to-do</b> beside an action item puts it on your to-do list of this week, saying which meeting it came
+        <p><b><img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/arrow-right.svg" alt=""> My to-do</b> beside an action item puts it on your to-do list of this week, saying which meeting it came
            from, with a link back. The meeting's page then says whose to-do list it is on, with a ✓ once ticked there.</p>
         <p>A repeating meeting carries its action items on: the day after a meeting, the action items not ticked off
            go onto the next meeting's page, saying which meeting they came from, and stay on the earlier page marked as
@@ -159,11 +159,11 @@
         <p>The <b>Projects</b> tab plans work: a project has work packages, each with tasks, and tasks may have subtasks.
            A Gantt chart of it all is drawn as you go.</p>
         <ol class="steps">
-            <li>Press <b>＋ New project</b>, and tick the people to invite: anyone in Trellis Tools. Every member adds and
+            <li>Press <b><img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/add.svg" alt=""> New project</b>, and tick the people to invite: anyone in Trellis Tools. Every member adds and
                 changes work packages and tasks; whoever set it up also renames it, invites and takes people off
                 (<b>Members</b>), and deletes it. Once they have left, a lab admin of a lab they were in does this
                 instead.</li>
-            <li>Add a <b>work package</b>, then its tasks with <b>＋ Task</b>, and subtasks with <b>＋</b> beside a task. A
+            <li>Add a <b>work package</b>, then its tasks with <b><img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/add.svg" alt=""> Task</b>, and subtasks with <b><img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/add.svg" alt=""></b> beside a task. A
                 task has a start, a length in days, and the people working on it; a task with subtasks spans them.</li>
             <li>Under <b>Waits for</b>, tick the tasks that must finish first. It then starts the day after the last of them
                 finishes, plus a lag of days if you give one (2 for seeds to dry). Its subtasks wait with it.</li>
@@ -180,7 +180,7 @@
                 the task's page under <b>Talked about</b> (and under <b>Talked about…</b> of a work package), with the
                 meeting and its date.</li>
         </ol>
-        <p><b>⤓ Export chart</b>, above the Gantt chart, saves it as a PDF (the chart on a landscape page, then a table
+        <p><b><img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/save.svg" alt=""> Export chart</b>, above the Gantt chart, saves it as a PDF (the chart on a landscape page, then a table
            of the tasks with their dates, what they wait for, who works on them and when they were done), a PNG picture
            for slides, or an SVG drawing that stays sharp at any size, for papers and posters.</p>
         <p>Days are calendar days, weekends included. Deleting a task takes its subtasks and its page with it; what was
@@ -192,13 +192,13 @@
         <p>Select text and the formatting bar appears above it:</p>
         <ul>
             <li><b>B</b>, <i>I</i>, <u>U</u> and <b>S</b> for bold, italic, underline and strike-through.</li>
-            <li><b>A</b> opens the <b>colours</b> for the letters; <b>⌀</b> takes a colour off again.</li>
-            <li>The <b>marker</b> ✎ switches on and off like a real one: while it is on, what you type is
+            <li><b>A</b> opens the <b>colours</b> for the letters; <b><img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/none.svg" alt=""></b> takes a colour off again.</li>
+            <li>The <b>marker</b> <img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/highlighter.svg" alt=""> switches on and off like a real one: while it is on, what you type is
                 highlighted. With text selected it highlights that text, or clears it if it is highlighted
-                already. <b>▾</b> picks the colour, and <b>⌀ No highlight</b> takes highlighting off.</li>
-            <li><b>H1, H2, H3</b> for headings, <b>¶</b> for ordinary text, and bulleted or numbered lists.</li>
+                already. <b><img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/chevron-down.svg" alt=""></b> picks the colour, and <b><img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/none.svg" alt=""> No highlight</b> takes highlighting off.</li>
+            <li><b>H1, H2, H3</b> for headings, <b><img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/text.svg" alt=""></b> for ordinary text, and bulleted or numbered lists.</li>
             <li><b>@</b> links a plasmid, page, stock or seed lot &mdash; the same as typing <code>@</code>.</li>
-            <li><b>🔗</b> (or <b>Ctrl+K</b>) links the selected text to a web page or an email address, or
+            <li><b><img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/link.svg" alt=""></b> (or <b>Ctrl+K</b>) links the selected text to a web page or an email address, or
                 changes or removes the link already there. Clicking a link opens it in a new tab.</li>
         </ul>
         <p>Start a line with <b>- </b> (a dash and a space) and it becomes a bulleted list as you type
@@ -211,11 +211,11 @@
 
     <section id="tables">
         <h2>Tables</h2>
-        <p><b>Add: ▦ Table</b> makes a table that can do arithmetic &mdash; a reaction mix, a set of
+        <p><b>Add: <img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/sheet.svg" alt=""> Table</b> makes a table that can do arithmetic &mdash; a reaction mix, a set of
            measurements, a scoring sheet.</p>
         <ol class="steps">
             <li>Click a column's name in the header to rename it.</li>
-            <li><b>⚙ Columns</b> sets what each column is: text, a number, a <b>formula</b>, one <b>scaled by
+            <li><b><img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/gear.svg" alt=""> Columns</b> sets what each column is: text, a number, a <b>formula</b>, one <b>scaled by
                 reactions</b>, one to <b>fill in on the day</b>, or a <b>tick off</b> box that records who ticked
                 it and when.</li>
             <li>Formulas start with <code>=</code>. Name a column on its own (<code>=B*C</code>) for the same row,
@@ -272,7 +272,7 @@
         <p><b>Add: Steps</b> is a list you tick off as you go, each tick keeping who ticked it and when. Use it
            for a procedure you are following now, where a protocol would be too much. A long step wraps onto
            more lines, so nothing is hidden.</p>
-        <p>To put a step in another place, <b>drag the ⋮⋮ at its left</b> to where it should go; a line shows
+        <p>To put a step in another place, <b>drag the <img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/grip.svg" alt=""> at its left</b> to where it should go; a line shows
            where it will land. From the keyboard, <b>Alt+↑</b> and <b>Alt+↓</b> move the step you are in. A step
            keeps its tick when it moves.</p>
     </section>
@@ -280,7 +280,7 @@
     <section id="gels">
         <h2>Gel photos</h2>
         <ol class="steps">
-            <li><b>Add: ▥ Gel photo…</b> and choose the photo, or pick one already on the page.</li>
+            <li><b>Add: <img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/gel.svg" alt=""> Gel photo…</b> and choose the photo, or pick one already on the page.</li>
             <li>Click each <b>well you used</b>, left to right. Each gets a number on the picture.</li>
             <li>Say what was in each lane in the table beside it. The numbers stay on the photo, so a figure
                 taken from the notebook explains itself.</li>
@@ -292,8 +292,8 @@
         <p>Drag photos and files onto a page, paste a screenshot straight in, or use <b>Attach…</b>. They are
            listed under <b>Attachments</b> and kept inside the notebook, so they are backed up with it.</p>
         <p>Click one and it <b>opens in the notebook itself</b>, over the page: photos, PDFs, and Word,
-           PowerPoint, Excel and text files (office files are shown as a PDF). <b>‹ ›</b> or the arrow keys step
-           through the page's other attachments, <b>⤓</b> downloads the original, <b>↗</b> opens it in a tab of
+           PowerPoint, Excel and text files (office files are shown as a PDF). <b><img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/chevron-left.svg" alt=""> <img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/chevron-right.svg" alt=""></b> or the arrow keys step
+           through the page's other attachments, <b><img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/save.svg" alt=""></b> downloads the original, <b><img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/external.svg" alt=""></b> opens it in a tab of
            its own, and <b>Esc</b> closes it.</p>
         <p>A photo can be <b>marked up</b> &mdash; drawn and written on &mdash; from its menu. The original is
            kept; the marked-up copy is a new attachment you can change again later.</p>
@@ -308,9 +308,9 @@
            and <b>Flip</b>; <b>Reset</b> shows all of it again.</p>
         <p><b>Video&hellip;</b> records it turning round, starting from the view on the screen: choose the size, the
            length and how far it turns, set up the view inside the frame, and press <b>Record</b>. The video is saved
-           as an MP4 (a WebM in Firefox), ready for a talk or a paper's supplement. <b>&#9654; Turn</b> shows the turn
+           as an MP4 (a WebM in Firefox), ready for a talk or a paper's supplement. <b><img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/play.svg" alt=""> Turn</b> shows the turn
            first, and <b>Picture</b> saves the view as a PNG.</p>
-        <p>A <b>USDZ</b> can be turned into a <b>GLB</b>, which more programs open: <b>&#10515; GLB</b> saves it, and
+        <p>A <b>USDZ</b> can be turned into a <b>GLB</b>, which more programs open: <b><img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/save.svg" alt=""> GLB</b> saves it, and
            <b>Attach GLB</b> puts it on the page beside the USDZ. A file can be up to 50 MB: a large splat is
            much smaller as an <b>SPZ</b>.</p>
     </section>
@@ -343,7 +343,7 @@
                 in the day; the library's protocol is untouched.</li>
             <li>Improving the protocol later does not change the days that already used it.</li>
         </ol>
-        <p>On a protocol, <b>＋ Add to page…</b> (also in the library list) asks where to put it. <b>Add to
+        <p>On a protocol, <b><img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/add.svg" alt=""> Add to page…</b> (also in the library list) asks where to put it. <b>Add to
            today</b> is the first choice; or search for any page or day of yours. The protocol becomes a
            <b>page of its own under that one</b>, named for the protocol, with its steps ready to tick, so a
            day that uses several protocols stays easy to read. It says which version it came from, and the
@@ -354,7 +354,7 @@
     <section id="labels">
         <h2>Labels and finding things</h2>
         <p>The search box searches titles and the whole text of every page you may read, including protocols.</p>
-        <p><b>Labels</b> sort pages across the tree: press <b>＋ label</b> and add, say,
+        <p><b>Labels</b> sort pages across the tree: press <b><img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/add.svg" alt=""> label</b> and add, say,
            <code>#project=GFP</code> or <code>#strain=GV3101</code>. Searching <code>#project=GFP</code> then finds
            every page of that project whatever day it is filed under. Days, months and years carry their own
            label with their date.</p>
@@ -396,12 +396,12 @@
     <section id="mistakes">
         <h2>Fixing mistakes</h2>
         <ul>
-            <li><b>Wrote on the wrong day:</b> cut the blocks and paste them into the right page, or use the ⋯
+            <li><b>Wrote on the wrong day:</b> cut the blocks and paste them into the right page, or use the <img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/more.svg" alt="">
                 menu to move the page.</li>
             <li><b>Deleted a page by accident:</b> <b>Deleted</b> at the bottom left lists what was deleted, and
                 brings it back.</li>
             <li><b>Started a day, month or year by a typo</b> (a year typed as 6, or 6202): open it, then
-                <b>⋯ › Delete</b>. A year or month goes with the days under it, to <b>Deleted</b>, so it can
+                <b><img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/more.svg" alt=""> › Delete</b>. A year or month goes with the days under it, to <b>Deleted</b>, so it can
                 be brought back. A day with a booking on it stays until the booking is cancelled in Booking,
                 as the notebook would only make it again.</li>
             <li><b>Saved something wrong:</b> open <b>History</b> and restore the version before it.</li>

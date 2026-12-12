@@ -4,6 +4,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
+### Changed
+- **The suite's icons everywhere, not typed symbols.** Every button and mark that showed a typed symbol (✕, ＋, ⤓, ↗,
+  ★, ⋯, ⋮⋮, ▾, the photo markup tools, the 3D viewer's buttons and the rest) shows Trellis Tools' own drawn icon
+  instead, and the help page shows the same ones. Buttons that delete show the bin, those that close a close
+  icon. On the dark text-formatting bar the icons are white, as its letters are.
 
 ## [0.45.1] - 2026-12-12
 ### Fixed

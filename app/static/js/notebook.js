@@ -116,7 +116,7 @@ function modal({ title, build, buttons = [{ label: 'Close', kind: 'secondary' }]
       },
     }, b.label)));
   const titleId = `modal-title-${++modalSeq}`;
-  const closeButton = el('button', { class: 'icon-btn', title: 'Close', 'aria-label': 'Close', onclick: close }, '✕');
+  const closeButton = el('button', { class: 'icon-btn', title: 'Close', 'aria-label': 'Close', onclick: close }, glyph('close'));
   const dialog = el('div', { class: `modal ${wide ? 'modal-wide' : ''}`, role: 'dialog',
     'aria-modal': 'true', 'aria-labelledby': titleId },
   el('div', { class: 'modal-head' }, el('span', { class: 'modal-title', id: titleId, text: title }), closeButton),
@@ -369,7 +369,7 @@ const pickPlasmid = () => picker({
   search: async (q) => (await api('GET', `/plasmids?q=${encodeURIComponent(q)}`)).plasmids,
   describe: (p) => [el('b', { text: p.name }), el('span', { class: 'hint' },
     ` · ${p.length.toLocaleString()} bp${p.circular ? ', circular' : ''}${p.owner ? ` · ${who(p.owner)}` : ''}`
-    + `${p.confirmed ? ' · ✓ sequenced' : ''}`)],
+    + `${p.confirmed ? ' · ' : ''}`), p.confirmed ? [glyph('check'), ' sequenced'] : null],
 });
 
 const pickNote = (types, title = 'Choose a note') => picker({
@@ -386,7 +386,7 @@ const pickProtocol = () => picker({
     const all = (await api('GET', `/protocols?q=${encodeURIComponent(q)}`)).protocols;
     return [...all.filter((p) => p.favorite), ...all.filter((p) => !p.favorite)];
   },
-  describe: (p) => [p.favorite ? '★ ' : [glyph('protocol'), ' '], el('b', { text: p.title }),
+  describe: (p) => [p.favorite ? [glyph('star-filled'), ' '] : [glyph('protocol'), ' '], el('b', { text: p.title }),
     el('span', { class: 'hint' }, `${p.folder ? ` · ${p.folder}` : ''} · by ${who(p.created_by) || 'MoClo'}`)],
 });
 
@@ -482,19 +482,19 @@ const Tree = {
   node(item, isRoot = false, editable = false) {
     const li = el('li', { class: 'tree-node', 'data-id': item.id });
     const open = this.expanded.has(item.id);
-    const toggle = el('span', { class: `tree-toggle ${item.has_children ? '' : 'leaf'}` }, item.has_children ? (open ? '▾' : '▸') : '');
+    const toggle = el('span', { class: `tree-toggle ${item.has_children ? '' : 'leaf'}` }, item.has_children ? glyph(open ? 'chevron-down' : 'chevron-right') : '');
     const row = el('div', {
       class: `tree-row ${App.note?.id === item.id ? 'active' : ''}`,
       draggable: !isRoot && !['year', 'month', 'day'].includes(item.type) ? 'true' : null,
       title: item.cloned ? 'This note is in more than one place' : null,
     }, toggle, el('span', { class: 'tree-icon' }, noteGlyph(item.type)),
-    el('span', { class: 'tree-title', text: item.title }), item.cloned ? el('span', { class: 'tree-clone' }, '⧉') : null,
+    el('span', { class: 'tree-title', text: item.title }), item.cloned ? el('span', { class: 'tree-clone', title: 'Shown here as well as in its own place' }, glyph('link')) : null,
     item.shared ? el('span', { class: 'tree-shared', title: 'Shared to work on together' }, glyph('people')) : null,
     // A page under this one, from right here, as in Trilium.
     editable ? el('button', {
       class: 'tree-add', title: `New page under “${item.title}”`,
       onclick: (e) => { e.stopPropagation(); App.newNote('mine', item.id); },
-    }, '＋') : null);
+    }, glyph('add')) : null);
     const kids = el('div', { class: 'tree-kids' });
     li.append(row, kids);
 
@@ -502,7 +502,7 @@ const Tree = {
       const now = force ?? !this.expanded.has(item.id);
       if (now) this.expanded.add(item.id); else this.expanded.delete(item.id);
       this.remember();
-      toggle.textContent = item.has_children ? (now ? '▾' : '▸') : '';
+      toggle.replaceChildren(item.has_children ? glyph(now ? 'chevron-down' : 'chevron-right') : '');
       put(kids, now ? await this.childList(item.id, editable) : '');
     };
     toggle.addEventListener('click', (e) => { e.stopPropagation(); if (item.has_children) expand(); });
@@ -595,7 +595,7 @@ const Search = {
       el('div', { class: 'tree-head' }, el('span', {}, `${notes.length}${notes.length === 30 ? '+' : ''} found`),
         el('button', { class: 'icon-btn', title: 'Clear the search (Esc)', onclick: () => {
           const input = document.getElementById('searchInput'); input.value = ''; this.run(''); input.focus();
-        } }, '✕')),
+        } }, glyph('close'))),
       notes.length ? el('ul', { class: 'search-list' }, notes.map((n) => el('li', {
         class: 'search-hit', tabindex: '0', onclick: () => App.open(n.id),
         onkeydown: (e) => { if (e.key === 'Enter') App.open(n.id); },
@@ -680,10 +680,10 @@ const Viewer = {
     const title = el('span', { class: 'viewer-title' });
     const count = el('span', { class: 'viewer-count hint' });
     const stage = el('div', { class: 'viewer-stage' });
-    const download = el('a', { class: 'btn btn-secondary btn-sm', title: 'Download the original' }, '⤓ Download');
-    const tab = el('a', { class: 'btn btn-secondary btn-sm', target: '_blank', rel: 'noopener', title: 'Open it in a tab of its own' }, '↗ New tab');
-    const prev = el('button', { class: 'btn btn-secondary btn-sm', title: 'The one before (←)', onclick: () => go(-1) }, '‹');
-    const next = el('button', { class: 'btn btn-secondary btn-sm', title: 'The next one (→)', onclick: () => go(1) }, '›');
+    const download = el('a', { class: 'btn btn-secondary btn-sm', title: 'Download the original' }, glyph('save'), ' Download');
+    const tab = el('a', { class: 'btn btn-secondary btn-sm', target: '_blank', rel: 'noopener', title: 'Open it in a tab of its own' }, glyph('external'), ' New tab');
+    const prev = el('button', { class: 'btn btn-secondary btn-sm', title: 'The one before (←)', onclick: () => go(-1) }, glyph('chevron-left'));
+    const next = el('button', { class: 'btn btn-secondary btn-sm', title: 'The next one (→)', onclick: () => go(1) }, glyph('chevron-right'));
     let shown3d = null;      // the 3D viewer, put away when moving on
     const leave3d = () => { shown3d?.then((v) => v?.dispose()); shown3d = null; };
     const close = () => { leave3d(); box.remove(); document.removeEventListener('keydown', keys); };
@@ -691,7 +691,7 @@ const Viewer = {
       el('div', { class: 'viewer' },
         el('div', { class: 'viewer-head' }, title, count,
           el('span', { class: 'viewer-tools' }, list.length > 1 ? [prev, next] : null, download, tab,
-            el('button', { class: 'icon-btn', title: 'Close (Esc)', onclick: close }, '✕'))),
+            el('button', { class: 'icon-btn', title: 'Close (Esc)', onclick: close }, glyph('close')))),
         stage));
     const show = () => {
       const a = list[at];
@@ -757,8 +757,8 @@ const Blocks = {
         ctx.changed();
       };
       box.prepend(el('div', { class: 'block-gutter' },
-        el('button', { class: 'icon-btn', title: 'Move up', onclick: () => move(-1) }, '↑'),
-        el('button', { class: 'icon-btn', title: 'Move down', onclick: () => move(1) }, '↓'),
+        el('button', { class: 'icon-btn', title: 'Move up', onclick: () => move(-1) }, glyph('arrow-up')),
+        el('button', { class: 'icon-btn', title: 'Move down', onclick: () => move(1) }, glyph('arrow-down')),
         // Add something straight after THIS block. Everything could already be
         // added at the foot of the page and walked up with ↑, which is the
         // hassle on a protocol whose tables you want to keep in place: adding
@@ -778,7 +778,7 @@ const Blocks = {
               buttons: [{ label: 'Cancel', kind: 'secondary' }],
             });
           },
-        }, '＋'),
+        }, glyph('add')),
         el('button', {
           class: 'icon-btn', title: 'Remove this block',
           onclick: () => {
@@ -791,7 +791,7 @@ const Blocks = {
               buttons: [{ label: 'Cancel', kind: 'secondary' }, { label: 'Remove', kind: 'danger', onClick: go }],
             });
           },
-        }, '✕')));
+        }, glyph('trash'))));
       // A meeting's agenda ends with a button for one more point: under its last point, or under its heading.
       const isPoint = (b) => b?.type === 'section' && b.source?.kind === 'agenda';
       const isAgendaHead = (b) => b?.type === 'text' && App.note?.type === 'meeting' && /^<h3>Agenda<\/h3>/.test(b.html || '');
@@ -808,7 +808,7 @@ const Blocks = {
             ctx.changed();
             container.querySelector(`[data-block="${point.id}"] .section-title`)?.focus();
           },
-        }, '＋ Agenda point'));
+        }, glyph('add'), ' Agenda point'));
       }
     }
     return box;
@@ -932,14 +932,14 @@ const Blocks = {
       const moved = !!item.moved;
       const editable = ctx.editable && !moved;
       const tick = el('span', { class: 'tick', 'data-tick': `${block.id}|${item.id}` },
-        done && item.by ? `✓ ${who(item.by)} · ${localTime(item.at)}` : '');
+        done && item.by ? [glyph('check'), ` ${who(item.by)} · ${localTime(item.at)}`] : '');
       const box = el('input', {
         type: 'checkbox', checked: done, disabled: !editable, title: moved ? 'Moved on to next week' : '',
         onchange: () => {
           item.done = box.checked;
           if (!box.checked) { item.by = null; item.at = null; }
           li.classList.toggle('done', box.checked);
-          tick.textContent = box.checked ? (item.by ? `✓ ${who(item.by)} · ${localTime(item.at)}` : '✓ saving…') : '';
+          tick.replaceChildren(...(box.checked ? [glyph('check'), item.by ? ` ${who(item.by)} · ${localTime(item.at)}` : ' saving…'] : []));
           // A task done does not move on: its "→ Next week" goes, and comes back when unticked.
           if (moveBtn) moveBtn.hidden = box.checked;
           ctx.changed();
@@ -990,7 +990,7 @@ const Blocks = {
         });
       }
       const moveBtn = moved || !ctx.editable || !ctx.todo ? null : el('button', { class: 'btn btn-sm btn-secondary', hidden: done || null,
-        title: "Move this task on to next week's to-do list", onclick: () => act(item, 'move') }, '→ Next week');
+        title: "Move this task on to next week's to-do list", onclick: () => act(item, 'move') }, glyph('arrow-right'), ' Next week');
       const marks = el('div', { class: 'task-marks' }, tick,
         // On a week's to-do list a task moves on to next week; a meeting's action item is carried to its next meeting.
         // On a to-do list, an action item taken from a meeting links back to it.
@@ -1000,7 +1000,7 @@ const Blocks = {
             : ` from the meeting of ${dmy(item.from_week)}`) : null,
         // On a meeting's page: whose to-do list it is on, ticked there or not.
         (ctx.onTodo?.[item.id] || []).length ? el('span', { class: 'hint on-todo' }, ' · on the to-do list of ',
-          ctx.onTodo[item.id].map((t, n) => [n ? ', ' : '', `${who(t.username)}${t.done_at ? ' ✓' : ''}`])) : null,
+          ctx.onTodo[item.id].map((t, n) => [n ? ', ' : '', who(t.username), t.done_at ? [' ', glyph('check')] : null])) : null,
         moved ? el('span', { class: 'hint' }, ctx.todo ? `→ moved on to the week of ${dmy(item.moved)}`
           : `→ carried to the meeting of ${dmy(item.moved)}`) : null);
       const actions = !ctx.editable ? null : el('span', { class: 'task-actions' },
@@ -1010,12 +1010,12 @@ const Blocks = {
         // A meeting's action item, onto one's own to-do list of this week.
         ctx.meeting && !moved && !done && !(ctx.onTodo?.[item.id] || []).some((t) => t.username === NB.person.username)
           ? el('button', { class: 'btn btn-sm btn-secondary', title: "Put this on your to-do list of this week; it says which meeting it came from, and ticking it there shows here",
-            onclick: () => takeOn(item) }, '→ My to-do') : null,
+            onclick: () => takeOn(item) }, glyph('arrow-right'), ' My to-do') : null,
         moved ? null : el('button', { class: 'icon-btn', title: 'Remove this task', onclick: () => {
           block.items.splice(i, 1);
           draw();
           ctx.changed();
-        } }, '✕'));
+        } }, glyph('trash')));
       // Its priority: a marker that, clicked, goes None → Low → Medium → High → None.
       const lvl = level(item);
       const priority = editable
@@ -1039,7 +1039,7 @@ const Blocks = {
           setTimeout(() => li.classList.add('dragging'), 0);
         },
         ondragend: () => { dragging = null; clearMarks(); },
-      }, '⋮⋮') : null;
+      }, glyph('grip')) : null;
       const li = el('li', {
         class: ['task', `priority-${lvl}`, done ? 'done' : '', moved ? 'moved' : ''].filter(Boolean).join(' '),
         // Only a task of this list being dragged is taken, not a file or another list's task.
@@ -1072,7 +1072,7 @@ const Blocks = {
       return li;
     }));
     draw();
-    if (ctx.editable) wrap.append(el('button', { class: 'btn btn-sm btn-secondary task-add', onclick: () => add(block.items.length) }, '＋ Task'));
+    if (ctx.editable) wrap.append(el('button', { class: 'btn btn-sm btn-secondary task-add', onclick: () => add(block.items.length) }, glyph('add'), ' Task'));
     else if (!block.items.length) list.append(el('li', { class: 'hint' }, 'No tasks yet.'));
     return wrap;
   },
@@ -1090,11 +1090,11 @@ const Blocks = {
     block.lanes = block.lanes || [];
     const gel = block.order !== 'clicks';
     const words = gel
-      ? { one: 'Lane', label: 'Sample', labelHint: 'e.g. pGFP clone 3', noteHint: 'e.g. 5 µL, ladder', mark: '＋ Mark wells',
+      ? { one: 'Lane', label: 'Sample', labelHint: 'e.g. pGFP clone 3', noteHint: 'e.g. 5 µL, ladder', mark: [glyph('add'), ' Mark wells'],
         markTitle: 'Click wells on the photo to add lanes', none: 'No wells marked', clear: 'Take away all the lanes?',
         title: 'Gel, e.g. Colony PCR, 1% agarose',
         prompt: 'Click each well you loaded, in every row of wells. Lanes are numbered row by row, top to bottom, each row left to right; click a number to take it away.' }
-      : { one: 'No.', label: 'Label', labelHint: 'e.g. Col-0 #1', noteHint: 'e.g. resistant, flowering', mark: '＋ Number spots',
+      : { one: 'No.', label: 'Label', labelHint: 'e.g. Col-0 #1', noteHint: 'e.g. resistant, flowering', mark: [glyph('add'), ' Number spots'],
         markTitle: 'Click on the photo to number more spots', none: 'Nothing numbered', clear: 'Take away all the numbers?',
         title: 'Photo, e.g. T1 plants on hygromycin',
         prompt: 'Click each one to number it: they are numbered in the order you click. Click a number to take it away.' };
@@ -2130,7 +2130,7 @@ const Blocks = {
           item.done = box.checked;
           if (!box.checked) { item.by = null; item.at = null; }
           li.classList.toggle('done', box.checked);
-          tick.textContent = box.checked ? (item.by ? `✓ ${who(item.by)} · ${localTime(item.at)}` : '✓ saving…') : '';
+          tick.replaceChildren(...(box.checked ? [glyph('check'), item.by ? ` ${who(item.by)} · ${localTime(item.at)}` : ' saving…'] : []));
           ctx.changed();
         },
       });
@@ -2161,8 +2161,8 @@ const Blocks = {
           setTimeout(() => li.classList.add('dragging'), 0);
         },
         ondragend: () => { dragging = null; clearMarks(); },
-      }, '⋮⋮') : null;
-      const tick = el('span', { class: 'tick', 'data-tick': `${block.id}|${item.id}` }, done && item.by ? `✓ ${who(item.by)} · ${localTime(item.at)}` : '');
+      }, glyph('grip')) : null;
+      const tick = el('span', { class: 'tick', 'data-tick': `${block.id}|${item.id}` }, done && item.by ? [glyph('check'), ` ${who(item.by)} · ${localTime(item.at)}`] : '');
       const li = el('li', { class: done ? 'done' : '',
         // Only a step of this list being dragged is taken, not a file or another list's step.
         ondragover: (e) => {
@@ -2185,7 +2185,7 @@ const Blocks = {
           moved(from, slot);
         } }, handle, box, text, tick,
       ctx.editable ? el('button', { class: 'icon-btn faint', title: 'Remove this step',
-        onclick: () => { block.items.splice(i, 1); draw(); ctx.changed(); } }, '✕') : null);
+        onclick: () => { block.items.splice(i, 1); draw(); ctx.changed(); } }, glyph('trash')) : null);
       return li;
     }));
     draw();
@@ -2200,7 +2200,7 @@ const Blocks = {
         draw();
         ctx.changed();
         list.querySelector('li:last-child .step-text')?.focus();
-      } }, '＋ Step') : null);
+      } }, glyph('add'), ' Step') : null);
   },
 
   /* sections ---------------------------------------------------------------- */
@@ -2562,7 +2562,7 @@ const Blocks = {
         label: `${Sheet.colName(c)} · ${Sheet.plain(col.name || '').trim() || `Column ${Sheet.colName(c)}`}${col.unit ? ` (${col.unit})` : ''}` }));
       const plotted = columns.filter((col) => PLOTTED.includes(col.kind));
       if (!plotted.length) {
-        toast('This table has no number columns to plot. Under ⚙ Columns, make a column Number, Formula, Scaled or Fill in.', 'error', 7000);
+        toast('This table has no number columns to plot. Under Columns, make a column Number, Formula, Scaled or Fill in.', 'error', 7000);
         return;
       }
       const along = columns.filter((col) => col.kind !== 'check');
@@ -2935,7 +2935,7 @@ const Blocks = {
       }), ctx.editable ? el('td', { class: 'row-tools' }, el('button', {
         class: 'icon-btn faint', title: 'Remove this row',
         onclick: () => { block.rows.splice(r, 1); draw(); changed(); },
-      }, '✕')) : null));
+      }, glyph('trash'))) : null));
       const table = el('table', { class: 'sheet' }, el('thead', {}, head), el('tbody', {}, rows));
 
       const scale = block.scale
@@ -2951,12 +2951,12 @@ const Blocks = {
         el('button', { class: 'btn btn-secondary btn-sm', onclick: () => {
           block.rows.push({ id: newId(), cells: block.columns.map((col) => (col.kind === 'check' ? null : '')) });
           draw(); changed();
-        } }, '＋ Row'),
+        } }, glyph('add'), ' Row'),
         design ? el('button', { class: 'btn btn-secondary btn-sm', onclick: () => {
           block.columns.push({ name: `Column ${Sheet.colName(n)}`, kind: 'text', unit: '', formula: '' });
           for (const row of block.rows) row.cells.push('');
           draw(); changed();
-        } }, '＋ Column') : null,
+        } }, glyph('add'), ' Column') : null,
         design ? el('button', { class: 'btn btn-secondary btn-sm', onclick: () => {
           block.scale = block.scale ? null : { label: 'Reactions', value: 1, base: 1 };
           draw(); changed();
@@ -2982,7 +2982,7 @@ const Blocks = {
           'whole columns A:C. A column\'s formula is written for row 1 and fills down, as in Excel: =SUM(A1:C1) ',
           'adds up each row\'s own cells, and $ keeps a reference fixed ($B$1). A column alone (=B*C) means the same row. ',
           'N is the number of reactions. Excel\'s functions work: SUM, AVERAGE, COUNT, STDEV, ROUND, IF, IFERROR, SUMIF and more. ',
-          'A cell of its own starting with = overrides its column\'s formula. ◀ ▶ move a column; its formulas follow it.') : null,
+          'A cell of its own starting with = overrides its column\'s formula. The arrows move a column; its formulas follow it.') : null,
         tools, chartBox);
       renderCharts();
       update();
@@ -3031,12 +3031,12 @@ const Blocks = {
       el('div', { class: 'col-actions' },
         // Moved one place at a time; the formulas are rewritten to keep meaning the same cells.
         el('button', { class: 'icon-btn faint', title: 'Move this column left', disabled: c === 0,
-          onclick: () => { if (Sheet.moveColumn(block, c, c - 1)) redraw(); } }, '◀'),
+          onclick: () => { if (Sheet.moveColumn(block, c, c - 1)) redraw(); } }, glyph('arrow-left')),
         el('button', { class: 'icon-btn faint', title: 'Move this column right', disabled: c === block.columns.length - 1,
-          onclick: () => { if (Sheet.moveColumn(block, c, c + 1)) redraw(); } }, '▶'),
+          onclick: () => { if (Sheet.moveColumn(block, c, c + 1)) redraw(); } }, glyph('arrow-right')),
         el('button', { class: 'icon-btn faint', title: 'Remove this column', onclick: () => {
           if (Sheet.removeColumn(block, c)) redraw();
-        } }, '✕')));
+        } }, glyph('trash'))));
   },
 };
 
@@ -3076,7 +3076,7 @@ const Exports = {
               let now;
               try { now = (await api('GET', `/exports/${job.id}`)).job; } catch (err) { put(state, err.message); return; }
               if (now.status === 'done') {
-                const link = el('a', { href: url(`/api/exports/${job.id}/file`), download: now.filename }, `⤓ ${now.filename}`);
+                const link = el('a', { href: url(`/api/exports/${job.id}/file`), download: now.filename }, glyph('save'), ` ${now.filename}`);
                 put(state, 'Ready: ', link, ' (kept for an hour)');
                 link.click();
               } else if (now.status === 'failed') {
@@ -3177,7 +3177,7 @@ const Meetings = {
             : el('p', { class: 'hint' }, 'No meetings yet.'));
       },
       buttons: [{ label: 'Close', kind: 'secondary' },
-        { label: '＋ New meeting', onClick: () => { this.edit(null, { data }); } }],
+        { label: [glyph('add'), ' New meeting'], onClick: () => { this.edit(null, { data }); } }],
     });
   },
 
@@ -3409,7 +3409,7 @@ const App = {
     put(document.getElementById('favList'), favs.length
       ? favs.map((f) => el('li', { class: `fav-item ${this.note?.id === f.id ? 'active' : ''}`, 'data-id': f.id,
         onclick: () => this.open(f.id) }, el('span', { class: 'tree-icon' }, glyph('protocol')), el('span', { class: 'tree-title', text: f.title })))
-      : el('li', { class: 'hint fav-empty' }, 'Star a protocol (☆) to keep it here.'));
+      : el('li', { class: 'hint fav-empty' }, 'Star a protocol (', glyph('star'), ') to keep it here.'));
   },
 
   async toggleFavorite(id, on) {
@@ -3429,7 +3429,7 @@ const App = {
       el('button', { class: 'tree-act', title: `Export ${who(nb.owner)}'s notebook`, onclick: (e) => {
         e.stopPropagation();
         Exports.open({ id: nb.id, title: `${who(nb.owner)}'s notebook`, kind: 'notebook' });
-      } }, '⤓'),
+      } }, glyph('save')),
       nb.can_share ? el('button', { class: 'tree-act', title: `Share ${who(nb.owner)}'s notebook with a lab or a person`, onclick: (e) => {
         e.stopPropagation();
         Shares.open({ id: nb.id, title: `${who(nb.owner)}'s notebook`, kind: 'notebook' });
@@ -3598,15 +3598,15 @@ const App = {
           onclick: async (e) => {
             const btn = e.currentTarget;
             note.favorite = await this.toggleFavorite(note.id, !note.favorite);
-            btn.textContent = note.favorite ? '★ Favourite' : '☆ Favourite';
+            btn.replaceChildren(glyph(note.favorite ? 'star-filled' : 'star'), ' Favourite');
             btn.className = `btn btn-sm star ${note.favorite ? 'on' : 'btn-secondary'}`;
           },
-        }, note.favorite ? '★ Favourite' : '☆ Favourite') : null,
+        }, glyph(note.favorite ? 'star-filled' : 'star'), ' Favourite') : null,
         note.space === 'notebook' || note.type !== 'protocol' ? null : el('button', {
           class: 'btn btn-secondary btn-sm',
           title: "Use this protocol: a page of its own under today's day, or under any page you choose",
           onclick: () => this.addToPage(note.id),
-        }, '＋ Add to page…'),
+        }, glyph('add'), ' Add to page…'),
         note.type === 'day' && (note.todo || editable) ? el('button', {
           class: 'btn btn-sm btn-secondary',
           title: note.todo ? "This week's to-do list, under every day of the week"
@@ -3620,12 +3620,12 @@ const App = {
               this.show(todo);
             } catch (err) { toast(err.message, 'error'); }
           },
-        }, glyph('steps'), note.todo ? " Week's to-do" : " ＋ Week's to-do") : null,
+        }, glyph('steps'), note.todo ? " Week's to-do" : " Add week's to-do") : null,
         note.type === 'day' && editable && note.owner === NB.person.username ? el('button', {
           class: 'btn btn-sm btn-secondary',
           title: 'Set up a meeting on this day, once or repeating, and invite people: it is shared with them and shows under their days too',
           onclick: () => Meetings.edit(null, { day: (note.attributes.find((a) => a.name === 'dateNote') || {}).value }),
-        }, glyph('people'), ' ＋ Meeting') : null,
+        }, glyph('people'), ' Add meeting') : null,
         note.can_share ? el('button', {
           class: 'btn btn-secondary btn-sm',
           title: note.space === 'library' ? 'Share this protocol with other labs'
@@ -3635,10 +3635,10 @@ const App = {
         el('button', {
           class: 'btn btn-secondary btn-sm', title: note.has_children ? 'Export this page and everything under it, as a PDF or a Word document' : 'Export as a PDF or a Word document',
           onclick: async () => { await this.flush(); Exports.open({ id: note.id, title: note.title, hasChildren: note.has_children, kind: note.type }); },
-        }, '⤓ Export'),
+        }, glyph('save'), ' Export'),
         el('button', { class: 'btn btn-secondary btn-sm', title: 'Earlier versions of this page, as it was saved',
           onclick: () => this.history() }, glyph('history'), ' History'),
-        el('button', { class: 'btn btn-secondary btn-sm', title: 'Copy, move, place elsewhere, delete', onclick: () => this.moreMenu() }, '⋯')));
+        el('button', { class: 'btn btn-secondary btn-sm', title: 'Copy, move, place elsewhere, delete', onclick: () => this.moreMenu() }, glyph('more'))));
 
     const blocks = el('div', { class: 'blocks' });
     Blocks.renderList(note.content, blocks, ctx);
@@ -3797,7 +3797,7 @@ const App = {
     return el('div', { class: 'insert-bar' },
       el('span', { class: at === null ? 'hint insert-where' : 'hint' }, 'Add:'),
       el('button', { class: 'btn btn-secondary btn-sm', title: 'A block of text, to type or paste into',
-        onclick: () => add({ id: newId(), type: 'text', html: '' }) }, '¶ Text'),
+        onclick: () => add({ id: newId(), type: 'text', html: '' }) }, glyph('text'), ' Text'),
       el('button', { class: 'btn btn-secondary btn-sm',
         title: 'A table, set up as a reaction mix: amounts per reaction, totals for the number of reactions, and a tick for each one added',
         onclick: () => add({
@@ -3805,11 +3805,11 @@ const App = {
         columns: [{ name: 'Component', kind: 'text' }, { name: 'Per reaction', kind: 'number', unit: 'µL' },
           { name: 'Total', kind: 'formula', unit: 'µL', formula: '=B*N' }, { name: 'Added', kind: 'check' }],
         rows: [0, 1, 2].map(() => ({ id: newId(), cells: ['', '', '', null] })),
-      }) }, '▦ Table'),
+      }) }, glyph('sheet'), ' Table'),
       el('button', { class: 'btn btn-secondary btn-sm', title: 'A numbered list of steps',
         onclick: () => add({ id: newId(), type: 'steps', title: '', items: [{ id: newId(), text: '' }] }) }, glyph('steps'), ' Steps'),
       el('button', { class: 'btn btn-secondary btn-sm', title: 'A gel photo: click the wells you used, and name the sample in each',
-        onclick: () => this.addGel(note, add) }, '▥ Gel photo…'),
+        onclick: () => this.addGel(note, add) }, glyph('gel'), ' Gel photo…'),
       note.type === 'meeting' ? el('button', {
         class: 'btn btn-secondary btn-sm', title: 'A point of the agenda, with room under it for its minutes',
         onclick: () => {
@@ -3917,7 +3917,7 @@ const App = {
       style: `top:${r.top + window.scrollY + 8}px;left:${r.left + window.scrollX + 8}px` },
     el('button', { class: 'btn btn-primary btn-sm', title: 'Draw and write on it (the photo is kept as it is)',
       onclick: () => { menu.remove(); this.markUp(id); } }, glyph('pencil'), ' Mark up'),
-    el('button', { class: 'btn btn-secondary btn-sm', onclick: () => { menu.remove(); if (!Viewer.open(id)) window.open(attachmentUrl(id), '_blank', 'noopener'); } }, '↗ Open'));
+    el('button', { class: 'btn btn-secondary btn-sm', onclick: () => { menu.remove(); if (!Viewer.open(id)) window.open(attachmentUrl(id), '_blank', 'noopener'); } }, glyph('external'), ' Open'));
     document.body.append(menu);
     const away = (e) => { if (!menu.contains(e.target)) { menu.remove(); document.removeEventListener('mousedown', away, true); } };
     setTimeout(() => document.addEventListener('mousedown', away, true), 0);
@@ -4122,7 +4122,7 @@ const App = {
             onclick: (e) => { if (plainClick(e) && Viewer.open(a.id)) e.preventDefault(); } }),
           el('div', { class: 'hint' }, `${sizeLabel(a.size)} · ${who(a.created_by) || '—'} · ${localTime(a.created_at)}`)),
         el('span', { class: 'attachment-actions' },
-          el('a', { class: 'btn btn-secondary btn-sm', href: attachmentUrl(a.id, true), title: 'Download' }, '⤓'),
+          el('a', { class: 'btn btn-secondary btn-sm', href: attachmentUrl(a.id, true), title: 'Download' }, glyph('save')),
           note.can_edit && a.image ? el('button', { class: 'btn btn-secondary btn-sm', title: 'Draw and write on it (the photo is kept as it is)',
             onclick: () => this.markUp(a.id) }, glyph('pencil')) : null,
           note.can_edit ? el('button', { class: 'btn btn-secondary btn-sm', title: 'Show it at the end of the page',
@@ -4140,7 +4140,7 @@ const App = {
                   document.getElementById('attachmentPanel')?.replaceWith(this.attachmentPanel(note));
                 },
               }],
-            }) }, '✕') : null)))));
+            }) }, glyph('trash')) : null)))));
   },
 
   attributeBar(note) {
@@ -4164,7 +4164,7 @@ const App = {
           } }, '×') : null));
     }
     if (note.can_edit) {
-      bar.append(el('button', { class: 'attr-add', title: 'Add a label (#project=GFP) or a relation to another note (~usesProtocol)', onclick: () => this.addAttribute(note, bar) }, '＋ label'));
+      bar.append(el('button', { class: 'attr-add', title: 'Add a label (#project=GFP) or a relation to another note (~usesProtocol)', onclick: () => this.addAttribute(note, bar) }, glyph('add'), ' label'));
     }
     return bar;
   },
@@ -4432,7 +4432,7 @@ const App = {
             this.show(updated);
             toast(`Now also under ${where.title}`, 'success');
           } catch (err) { toast(err.message, 'error'); }
-        } }, '⧉ Show also under another page…', el('div', { class: 'hint' }, note.owner && note.owner !== NB.person.username
+        } }, glyph('link'), ' Show also under another page…', el('div', { class: 'hint' }, note.owner && note.owner !== NB.person.username
           ? 'Under a page of your own too, as in Trilium: one page, two places, and a change shows in both.'
           : 'One note in two places, as in Trilium: a change shows in both.')) : null,
         !['month', 'year'].includes(note.type) ? el('button', { class: 'menu-item', onclick: async () => {
@@ -4446,25 +4446,25 @@ const App = {
             toast(`Copied: this is your own “${copy.title}” to change`, 'success', 5000);
             document.querySelector('input.note-title')?.select();
           } catch (err) { toast(err.message, 'error'); }
-        } }, '⧉ Make a copy', el('div', { class: 'hint' }, note.space === 'library'
+        } }, glyph('copy'), ' Make a copy', el('div', { class: 'hint' }, note.space === 'library'
           ? 'A protocol of your own to start from, in the library.' : 'A new page with the same content, in your notebook.')) : null,
         note.can_edit && !['day', 'month', 'year'].includes(note.type) ? el('button', { class: 'menu-item', onclick: async () => {
           close();
           await this.moveNote(note);
-        } }, '↪ Move to…', el('div', { class: 'hint' }, note.space === 'library' ? 'Into a folder of the library.' : 'Under another page or day.')) : null,
+        } }, glyph('move'), ' Move to…', el('div', { class: 'hint' }, note.space === 'library' ? 'Into a folder of the library.' : 'Under another page or day.')) : null,
         note.can_add && !(note.space === 'library' && note.type === 'protocol') ? el('button', { class: 'menu-item', onclick: async () => {
           close();
           this.newNote(note.space === 'library' ? 'library' : 'mine', note.id, note.space === 'library' ? 'protocol' : 'page');
-        } }, note.space === 'library' ? '＋ New protocol in this folder' : '＋ New page under this one') : null,
+        } }, glyph('add'), note.space === 'library' ? ' New protocol in this folder' : ' New page under this one') : null,
         note.can_add && note.space !== 'library' ? el('button', { class: 'menu-item', onclick: () => {
           close();
           this.importNotes(note);
-        } }, '⤒ Import notes here…', el('div', { class: 'hint' },
+        } }, glyph('upload'), ' Import notes here…', el('div', { class: 'hint' },
           'From Apple Notes, Evernote, Markdown or HTML, with their folders kept.')) : null,
         note.space === 'library' ? el('button', { class: 'menu-item', onclick: () => {
           close();
           this.importElab();
-        } }, '⤒ Import protocols from eLabJournal…', el('div', { class: 'hint' },
+        } }, glyph('upload'), ' Import protocols from eLabJournal…', el('div', { class: 'hint' },
           'Choose which of your lab\'s eLab protocols to copy into the library.')) : null,
         note.can_delete ? el('button', { class: 'menu-item danger', onclick: () => {
           close();
@@ -4567,11 +4567,11 @@ const App = {
             onclick: async (e) => {
               const star = e.currentTarget;
               p.favorite = await this.toggleFavorite(p.id, !p.favorite);
-              star.textContent = p.favorite ? '★' : '☆';
+              star.replaceChildren(glyph(p.favorite ? 'star-filled' : 'star'));
               star.classList.toggle('on', p.favorite);
               star.title = p.favorite ? 'Remove from favourites' : 'Add to favourites';
             },
-          }, p.favorite ? '★' : '☆')),
+          }, glyph(p.favorite ? 'star-filled' : 'star'))),
           el('td', {}, el('a', { href: `#note=${p.id}`, class: 'library-title', onclick: (e) => { e.preventDefault(); this.open(p.id); } }, p.title),
             el('div', { class: 'hint' }, `by ${who(p.created_by) || 'the MoClo Library Tool'}`,
               p.updated_by && p.updated_by !== p.created_by ? ` · changed by ${who(p.updated_by)}` : '', ` · ${localTime(p.updated_at).slice(0, 10)}`,
@@ -4581,7 +4581,7 @@ const App = {
           el('td', { class: 'hint nowrap uses-cell' }, p.uses ? `used ${p.uses}×` : 'not used yet'),
           el('td', { class: 'nowrap use-cell' }, el('button', { class: 'btn btn-secondary btn-sm',
             title: "Use it: a page of its own under today's day, or under any page you choose",
-            onclick: () => this.addToPage(p.id) }, '＋ Add to page…'))))))))
+            onclick: () => this.addToPage(p.id) }, glyph('add'), ' Add to page…'))))))))
         : el('p', { class: 'hint' }, query.value || onlyFav.checked ? 'No protocols match.' : 'No protocols yet: add the first.'));
     };
     let timer;
@@ -4591,10 +4591,10 @@ const App = {
       el('div', { class: 'library-head' },
         el('h1', {}, glyph('protocol'), ' Protocol library'),
         el('span', { class: 'note-actions' },
-          el('button', { class: 'btn btn-primary btn-sm', onclick: () => this.newNote('library', this.me.library, 'protocol') }, '＋ New protocol'),
-          el('button', { class: 'btn btn-secondary btn-sm', onclick: () => this.newNote('library', this.me.library, 'folder') }, '＋ New folder'),
+          el('button', { class: 'btn btn-primary btn-sm', onclick: () => this.newNote('library', this.me.library, 'protocol') }, glyph('add'), ' New protocol'),
+          el('button', { class: 'btn btn-secondary btn-sm', onclick: () => this.newNote('library', this.me.library, 'folder') }, glyph('add'), ' New folder'),
           el('button', { class: 'btn btn-secondary btn-sm', title: 'Every protocol you can see, as a PDF or a Word document',
-            onclick: () => Exports.open({ id: this.me.library, title: 'Protocol library', kind: 'notebook' }) }, '⤓ Export'))),
+            onclick: () => Exports.open({ id: this.me.library, title: 'Protocol library', kind: 'notebook' }) }, glyph('save'), ' Export'))),
       el('p', { class: 'hint' }, 'Your lab\'s protocols, the ones other labs share with it, and those supplied with the notebook. ',
         'Anyone can add a protocol; its author and their lab lead can change it, and share it with other labs (Share, on the protocol). ',
         'Star the ones you use most: they are listed on the left, and offered first when you add a protocol to a page.'),
@@ -4901,7 +4901,7 @@ const App = {
     const penPaint = () => (Marker.on ? MARKERS[Marker.colour] : 'transparent');
     // Off, the pen is drawn as the bar's other buttons are (light on the dark bar), with no colour behind it.
     const penInk = () => (Marker.on ? '' : 'inherit');
-    const pen = el('span', { class: 'marker-a', style: `background:${penPaint()};${Marker.on ? '' : 'color:inherit'}` }, '✎');
+    const pen = el('span', { class: 'marker-a', style: `background:${penPaint()};${Marker.on ? '' : 'color:inherit'}` }, glyph('highlighter'));
     const button = el('button', { class: Marker.on ? 'on' : '', title: 'Marker: switch it on or off (with text selected, mark it or unmark it)',
       'aria-pressed': String(Marker.on) });
     const show = () => { button.classList.toggle('on', Marker.on); button.setAttribute('aria-pressed', String(Marker.on)); pen.style.background = penPaint(); pen.style.color = penInk(); };
@@ -4955,12 +4955,12 @@ const App = {
         for (const inner of area.querySelectorAll('mark.hl-none')) if (!inner.parentElement.closest('mark')) inner.replaceWith(...inner.childNodes);
         if (kept) Blocks.selectOffsets(area, kept);
         sync();
-      } }, '⌀'));
+      } }, glyph('none')));
     const more = el('button', { class: 'format-more', title: 'The marker\'s colour', onmousedown: (e) => {
       e.preventDefault();
       for (const m of bar.querySelectorAll('.format-swatches')) if (m !== menu) m.hidden = true;
       menu.hidden = !menu.hidden;
-    } }, '▾');
+    } }, glyph('chevron-down'));
     return el('span', { class: 'format-menu' }, button, more, menu);
   },
 
@@ -5016,7 +5016,7 @@ const App = {
         e.preventDefault();
         for (const m of bar.querySelectorAll('.format-swatches')) if (m !== menu) m.hidden = true;
         menu.hidden = !menu.hidden;
-      } }, '▾');
+      } }, glyph('chevron-down'));
       show();
       return el('span', { class: 'format-menu' }, button, more, menu);
     };
@@ -5031,13 +5031,13 @@ const App = {
       el('button', { title: 'Heading 1: a title', onmousedown: cmd('formatBlock', 'h1') }, 'H1'),
       el('button', { title: 'Heading 2', onmousedown: cmd('formatBlock', 'h2') }, 'H2'),
       el('button', { title: 'Heading 3', onmousedown: cmd('formatBlock', 'h3') }, 'H3'),
-      el('button', { title: 'Paragraph', onmousedown: cmd('formatBlock', 'p') }, '¶'),
-      el('button', { title: 'Bulleted list', onmousedown: cmd('insertUnorderedList') }, '•'),
+      el('button', { title: 'Paragraph', onmousedown: cmd('formatBlock', 'p') }, glyph('text')),
+      el('button', { title: 'Bulleted list', onmousedown: cmd('insertUnorderedList') }, glyph('bullets')),
       el('button', { title: 'Numbered list (or type "1. " at the start of a line)', onmousedown: cmd('insertOrderedList') }, '1.'),
       el('button', { title: 'Web link: add, change or remove one on the selected text (Ctrl+K)', onmousedown: (e) => {
         e.preventDefault();
         Blocks.webLinkBox(area, sync, bar);
-      } }, '🔗'),
+      } }, glyph('link')),
       el('button', { title: 'Link a plasmid or note (or type @)', onmousedown: (e) => {
         e.preventDefault();
         const sel = window.getSelection();
