@@ -267,35 +267,35 @@ def test_a_chart_given_ones_own_set_keeps_its_colours_in_turn():
 
 def test_the_editor_asks_for_the_sets_and_keeps_ones_own_through_the_api(as_user):
     ana = as_user('ana')
-    got = ana.get('/notebook/api/chart/palettes').get_json()
+    got = ana.get('/api/chart/palettes').get_json()
     assert got['sets'][0]['name'] == 'trellis' and got['mine'] == []
-    made = ana.post('/notebook/api/chart/palettes', json={'name': 'Mine', 'colors': ['#123456', '#654321']})
+    made = ana.post('/api/chart/palettes', json={'name': 'Mine', 'colors': ['#123456', '#654321']})
     assert made.status_code == 201
     set_id = made.get_json()['set']['id']
-    assert ana.post('/notebook/api/chart/palettes', json={'name': 'Bad', 'colors': ['#123456']}).status_code == 400
-    assert as_user('ben').delete(f'/notebook/api/chart/palettes/{set_id}').status_code == 404
-    assert ana.delete(f'/notebook/api/chart/palettes/{set_id}').get_json()['mine'] == []
+    assert ana.post('/api/chart/palettes', json={'name': 'Bad', 'colors': ['#123456']}).status_code == 400
+    assert as_user('ben').delete(f'/api/chart/palettes/{set_id}').status_code == 404
+    assert ana.delete(f'/api/chart/palettes/{set_id}').get_json()['mine'] == []
 
 
 def test_a_set_shared_with_the_lab_is_offered_to_those_in_it_and_changed_only_by_its_owner(as_user):
     ana, ben, zoe = as_user('ana'), as_user('ben'), as_user('zoe')
-    made = ana.post('/notebook/api/chart/palettes', json={'name': 'Lab posters', 'colors': ['#123456', '#654321'], 'shared': True})
+    made = ana.post('/api/chart/palettes', json={'name': 'Lab posters', 'colors': ['#123456', '#654321'], 'shared': True})
     set_id = made.get_json()['set']['id']
     assert made.get_json()['set']['shared'] is True
-    ana.post('/notebook/api/chart/palettes', json={'name': 'Private', 'colors': ['#111111', '#222222']})
-    seen = ben.get('/notebook/api/chart/palettes').get_json()
+    ana.post('/api/chart/palettes', json={'name': 'Private', 'colors': ['#111111', '#222222']})
+    seen = ben.get('/api/chart/palettes').get_json()
     assert [(s['name'], s['owner']) for s in seen['lab']] == [('Lab posters', 'ana')]   # not ana's private one
     assert seen['mine'] == []
-    assert zoe.get('/notebook/api/chart/palettes').get_json()['lab'] == []              # another lab
-    assert ana.get('/notebook/api/chart/palettes').get_json()['lab'] == []              # not offered back to ana
+    assert zoe.get('/api/chart/palettes').get_json()['lab'] == []              # another lab
+    assert ana.get('/api/chart/palettes').get_json()['lab'] == []              # not offered back to ana
     # Only ana changes or removes it.
-    assert ben.put(f'/notebook/api/chart/palettes/{set_id}', json={'name': 'Mine now', 'colors': ['#000000', '#ffffff']}).status_code == 404
-    assert ben.delete(f'/notebook/api/chart/palettes/{set_id}').status_code == 404
+    assert ben.put(f'/api/chart/palettes/{set_id}', json={'name': 'Mine now', 'colors': ['#000000', '#ffffff']}).status_code == 404
+    assert ben.delete(f'/api/chart/palettes/{set_id}').status_code == 404
     # Changing it without saying keeps it shared; ana can stop sharing it.
-    ana.put(f'/notebook/api/chart/palettes/{set_id}', json={'name': 'Lab posters', 'colors': ['#123456', '#abcdef']})
-    assert ben.get('/notebook/api/chart/palettes').get_json()['lab'][0]['colors'] == ['#123456', '#abcdef']
-    ana.put(f'/notebook/api/chart/palettes/{set_id}', json={'name': 'Lab posters', 'colors': ['#123456', '#abcdef'], 'shared': False})
-    assert ben.get('/notebook/api/chart/palettes').get_json()['lab'] == []
+    ana.put(f'/api/chart/palettes/{set_id}', json={'name': 'Lab posters', 'colors': ['#123456', '#abcdef']})
+    assert ben.get('/api/chart/palettes').get_json()['lab'][0]['colors'] == ['#123456', '#abcdef']
+    ana.put(f'/api/chart/palettes/{set_id}', json={'name': 'Lab posters', 'colors': ['#123456', '#abcdef'], 'shared': False})
+    assert ben.get('/api/chart/palettes').get_json()['lab'] == []
 
 
 def test_someone_in_no_lab_cannot_share_a_set(world):

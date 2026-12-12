@@ -5,7 +5,13 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
-## [0.45.0] - 2026-12-12
+## [0.45.1] - 2026-12-12
+### Fixed
+- Two of 0.45.0's tests asked for the notebook's API under /notebook, as only a server mounted there has it,
+  so its release stopped before an image was built. 0.45.1 is 0.45.0 as it was meant to be: charts of a
+  table, in colours of your own or your lab's.
+
+## [0.45.0] - 2026-12-12 (tagged, not built)
 ### Added
 - **Charts of a table.** Chart, under a table, draws a line, scatter or bar chart from its columns, up
   to four a table and eight columns a chart. It is drawn from the table and changes with it: scaled columns
