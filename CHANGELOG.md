@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.46.0] - 2026-12-12
 ### Changed
 - **The suite's icons everywhere, not typed symbols.** Every button and mark that showed a typed symbol (✕, ＋, ⤓, ↗,
   ★, ⋯, ⋮⋮, ▾, the photo markup tools, the 3D viewer's buttons and the rest) shows Trellis Tools' own drawn icon
