@@ -60,6 +60,52 @@ Trellis Tools' digital lab notebook.
 - **Photos and files.** Attach them to pages and protocols with 📎 Attach…, or paste or drop them into
   text. Photos show in the page, and the backup includes them.
 - **History.** Every change is kept with who made it, and any version can be restored.
+- **Importing.** Notes from other programs, and protocols from eLabJournal: see below.
+
+## Importing
+
+### Notes from another program
+
+The notebook takes files you exported yourself. It never connects to another program.
+
+1. Export the notes:
+   - **Apple Notes:** export as Markdown or HTML, for example with an app such as Exporter, which keeps
+     the folders.
+   - **Evernote:** File › Export Notes, which gives a `.enex` file for each notebook.
+   - **Obsidian, Bear, Joplin and the like:** their Markdown export, or the folder of notes itself.
+2. Open the page the notes should go under, and choose **⋯ › ⤒ Import notes here…**
+3. Choose **Choose a folder…** for a whole folder, keeping its folders, or **Choose files or a zip…** for
+   loose `.md`, `.html`, `.txt` or `.enex` files, or a `.zip`.
+
+Each note becomes a page and each folder a folder. Pictures and attached files are placed where they
+were, and tables become the notebook's tables. Everything goes into one new folder, so deleting that
+folder undoes an import you don't want. When the import is done, it opens, and a message says how many
+pages, folders and files came in and what was skipped.
+
+The menu item appears only on a page you can add to, not on a day, month or year. One upload can be at
+most 128 MB. For anything larger, import it in parts.
+
+### Protocols from eLabJournal
+
+1. A lab admin connects the lab to eLabJournal once, in **Lab Stocks** (Connect to eLabJournal). The
+   notebook uses the same connection, so there is nothing to set up here.
+2. In the protocol library, open any protocol or folder and choose
+   **⋯ › ⤒ Import protocols from eLabJournal…**
+3. The dialog lists the lab's eLab protocols by category, with a search box. Tick the ones you want, up
+   to 150 at a time, and click **Import**.
+
+Each protocol goes into your lab's library under **eLabJournal › its eLab category**.
+- **One-off copy:** a protocol is copied as it is now, and is not kept in step with eLab. The notebook
+  only reads from eLab and never writes to it.
+- **Updating:** a protocol already in the library is marked in the list. Ticking it again updates that
+  copy, and its history keeps the earlier version. This needs the right to change that copy; otherwise
+  the protocol is skipped.
+- **Steps:** a short step becomes an item to tick off, and a longer one a heading with its text and tables.
+- **Variables:** eLab's variables show at their first choice, with a table of all of them at the end.
+- **Links:** a link to another eLab protocol becomes a link to it here, once that protocol is imported too.
+- **Pictures:** these can't be fetched with the lab's connection, so they link to the protocol in eLab.
+
+Any member of a lab can import into its library.
 
 ## Running it
 
@@ -74,6 +120,7 @@ the suite's account directory, which gives no rights in the notebook). It has no
 | `MOCLO_DATABASE_PATH` | `/moclo/moclo.db` | accounts, and MoClo's saved assemblies (read only) |
 | `EDITOR_DATABASE_PATH` | `/editor/plasmid_editor.db` | plasmids to link to (read only) |
 | `SUITE_DATABASE_PATH` | `/suite/suite.db` | labs and their leads (read only) |
+| `STOCKS_DATABASE_PATH` | `/stocks/stocks.db` | Lab Stocks' eLabJournal connection, to import protocols with (read only) |
 | `URL_PREFIX` | `/notebook` | where the proxy mounts it |
 | `EDITOR_URL` | `/editor` | where plasmid links open |
 | `CONVERTER_URL` | none | the suite's file converter (Gotenberg), to open Word, PowerPoint and Excel files in the browser as PDFs; unset, they download |
