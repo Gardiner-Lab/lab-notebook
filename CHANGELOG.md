@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.48.0] - 2026-12-12
 ### Added
 - **Choose the column that tells repeats apart.** Combine repeats can now group rows by a column as well as by
   the value along the bottom: choose Genotype, and in a growth curve each hour's wt rows become one point and its
