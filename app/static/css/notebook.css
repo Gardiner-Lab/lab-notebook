@@ -824,3 +824,4 @@ span.task-priority { cursor: default; }
 
 .chart-code-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .4rem 0 .8rem; }
 .chart-code-bar .btn, .chart-tools a.btn { text-decoration: none; }
+.chart-analysis-sub { margin-left: 1.6rem; }

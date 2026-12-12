@@ -436,6 +436,11 @@ def clean_charts(charts: Any, count: int) -> List[dict]:
         if chart.get('combine') is True:
             kept['combine'] = True
             kept['spread'] = 'se' if chart.get('spread') == 'se' else 'sd'
+            # The column that tells repeats apart (a genotype): rows the same in it, and along the bottom, are
+            # one point, and each of its values a series of its own. Not the bottom's own column, nor a plotted one.
+            by = _column_letter(chart.get('by'), count)
+            if by and by != x and by not in ys:
+                kept['by'] = by
         elif err:
             kept['err'] = err
         if chart.get('fit') == 'linear' and kept['kind'] != 'bar':

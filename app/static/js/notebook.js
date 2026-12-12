@@ -2697,7 +2697,9 @@ const Blocks = {
           el('label', { class: 'checkbox' },
             el('input', { type: 'checkbox', checked: on, onchange: (e) => {
               state.y = e.target.checked ? [...state.y, col.letter] : state.y.filter((l) => l !== col.letter);
+              if (state.y.includes(state.by)) delete state.by;
               drawY();
+              drawAnalysis();
             } }), ` ${col.label}`),
           on ? el('input', { type: 'color', class: 'chart-colour', value: colourOf(col.letter),
             title: `The colour of ${col.label}`, 'aria-label': `Colour of ${col.label}`,
@@ -2731,11 +2733,19 @@ const Blocks = {
           drawY();
         } }), ` ${label}`, hint ? el('span', { class: 'hint' }, ` ${hint}`) : null);
       const drawAnalysis = () => put(analysis, [
-        el('div', { class: 'chart-analysis-row' },
-          tick('combine', 'Combine repeats (rows with the same value along the bottom) into their mean'),
-          state.combine ? el('select', { 'aria-label': 'Error bars of combined repeats', onchange: (e) => { state.spread = e.target.value; } },
+        tick('combine', 'Combine repeats into their mean'),
+        state.combine ? el('div', { class: 'chart-analysis-row chart-analysis-sub' },
+          el('span', {}, 'Repeats are rows with the same value along the bottom and the same'),
+          // The column that names the repeats (a genotype, a line): each of its values becomes a line or set of bars.
+          el('select', { 'aria-label': 'The column that tells repeats apart', onchange: (e) => {
+            if (e.target.value) state.by = e.target.value; else delete state.by;
+          } }, el('option', { value: '' }, '(nothing more)'),
+          along.filter((col) => col.letter !== state.x && !state.y.includes(col.letter)).map((col) => el('option',
+            { value: col.letter, selected: state.by === col.letter }, col.label))),
+          el('select', { 'aria-label': 'Error bars of combined repeats', onchange: (e) => { state.spread = e.target.value; } },
             [['sd', '± standard deviation (SD)'], ['se', '± standard error (SE)']]
-              .map(([v, label]) => el('option', { value: v, selected: (state.spread || 'sd') === v }, label))) : null),
+              .map(([v, label]) => el('option', { value: v, selected: (state.spread || 'sd') === v }, label))),
+          el('span', { class: 'hint' }, 'With a column chosen (Genotype, say), each of its values is a line or set of bars of its own.')) : null,
         state.kind === 'bar' ? null : tick('fit', 'Fit a straight line, with its equation and R² under the chart'),
         el('div', { class: 'chart-analysis-row' }, el('span', {}, 'Log scale:'),
           state.kind === 'bar' ? null : tick('logX', 'along the bottom'), tick('logY', 'up the side'),
@@ -2757,7 +2767,9 @@ const Blocks = {
             field('Along the bottom', el('select', { onchange: (e) => {
               state.x = e.target.value;
               state.y = state.y.filter((l) => l !== state.x);
+              if (state.by === state.x) delete state.by;
               drawY();
+              drawAnalysis();
             } }, along.map((col) => el('option', { value: col.letter, selected: state.x === col.letter }, col.label))),
             'Numbers make a scale; words (sample names) are placed in the table\'s order.'),
             el('div', { class: 'chart-field' }, el('span', {}, 'Plot'), yList),
@@ -2781,7 +2793,7 @@ const Blocks = {
               state.err = Object.fromEntries(Object.entries(state.err).filter(([l, e]) => state.y.includes(l) && e !== state.x));
               if (state.combine || !Object.keys(state.err).length) delete state.err;
             }
-            if (!state.combine) delete state.spread;
+            if (!state.combine) { delete state.spread; delete state.by; }
             if (state.kind === 'bar') { delete state.fit; delete state.logX; }
             const charts = block.charts || [];
             const at = chart ? charts.findIndex((x) => x.id === chart.id) : -1;

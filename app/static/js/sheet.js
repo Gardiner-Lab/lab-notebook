@@ -659,6 +659,11 @@
         const colors = Object.fromEntries(Object.entries(chart.colors).map(([l, c]) => [moved(l), c]).filter(([l]) => l && out.y.includes(l)));
         if (Object.keys(colors).length) out.colors = colors; else delete out.colors;
       }
+      if (chart.by) {
+        // The column that tells repeats apart goes where it goes; taken out, repeats are told apart by x alone.
+        const by = moved(chart.by);
+        if (by && by !== out.x && !out.y.includes(by)) out.by = by; else delete out.by;
+      }
       if (chart.err) {
         // A plotted column's error bars: both it and the column they come from move; either gone, they go.
         const err = Object.fromEntries(Object.entries(chart.err).map(([l, e]) => [moved(l), moved(e)])

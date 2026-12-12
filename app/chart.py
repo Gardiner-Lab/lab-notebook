@@ -73,9 +73,14 @@ def _label(v: Any) -> str:
 
 def series(table: dict, chart: dict) -> dict:
     """
-    What a chart plots: {x: {name, numeric}, series: [{name, points: [(x, y, row)], err: {row: size}}], categories}.
+    What a chart plots: {x: {name, numeric}, series: [{name, points: [(x, y, row)], err: {row: size}}], categories,
+    columns: the plotted columns' names, by: the replicates' column's name or None}.
     `x` of a point is a number on a numeric axis, else the index of its category; `err` the error bar of each
     row's value, from the column chosen for it (chart['err'], by plotted column's letter).
+
+    Repeats combined by a column of their own (chart['by'], a genotype say): each plotted column is a series
+    per value in it, in the order they first come, named for it ("wt"; "OD600 · wt" with several columns), so
+    each genotype is a line or a set of bars of its own. An empty cell there is its own group, "(blank)".
     """
     columns = table.get('columns') or []
     shown = sheet.compute(table)
@@ -112,10 +117,38 @@ def series(table: dict, chart: dict) -> dict:
                 out[k]['points'].append((at, float(y), r))
                 if es[k] is not None:
                     out[k]['err'][r] = float(es[k])
+    by = _index(chart['by']) if chart.get('combine') and chart.get('by') else None
+    if by is not None:
+        group = {}
+        for r, line in enumerate(shown):
+            v = _value(line[by]) if by < len(line) else None
+            group[r] = group_label(v)
+        split = []
+        for s in out:
+            parts: Dict[str, dict] = {}
+            for p in s['points']:
+                g = group[p[2]]
+                part = parts.setdefault(g, {'name': g if len(out) == 1 else f'{s["name"]} · {g}', 'points': [], 'err': {}})
+                part['points'].append(p)
+                if p[2] in s['err']:
+                    part['err'][p[2]] = s['err'][p[2]]
+            split.extend(parts.values())
+        names = [s['name'] for s in out]
+        out = split
+    else:
+        names = [s['name'] for s in out]
     if numeric and chart['kind'] == 'line':
         for s in out:
             s['points'].sort(key=lambda p: p[0])
-    return {'x': {'name': name(xc), 'numeric': numeric}, 'series': out, 'categories': categories}
+    return {'x': {'name': name(xc), 'numeric': numeric}, 'series': out, 'categories': categories,
+            'columns': names, 'by': name(by) if by is not None else None}
+
+
+def group_label(v: Any) -> str:
+    """A replicates' group as the chart names it: what the cell says (as R reads it from the CSV), or (blank)."""
+    if v is None:
+        return '(blank)'
+    return rplot.r_number(float(v)) if _is_number(v) else (_label(v) or '(blank)')
 
 
 def _empty(message: str, width: int, height: int) -> str:
@@ -196,7 +229,13 @@ def r_files(table: dict, chart: dict) -> Optional[dict]:
     points = sum(len(s['points']) for s in data['series'])
     if not points:
         return None
-    colours = [colour_of(chart, k) for k in range(len(data['series']))]
+    n = len(data['series'])
+    if data['by']:
+        # Series by replicates' group: the chart's colour set in turn (colours chosen for a column are one each).
+        colours = ([chart['scheme'][k % len(chart['scheme'])] for k in range(n)] if chart.get('scheme')
+                   else palettes.colours(chart.get('palette') or palettes.DEFAULT, n))
+    else:
+        colours = [colour_of(chart, k) for k in range(n)]
     table_frame = frame(table)
     return {'script': rplot.script(data, chart, colours, table_frame), 'points': points,
             'files': {table_frame['file']: table_frame['csv']}}

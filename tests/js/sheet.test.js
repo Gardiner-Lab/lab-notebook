@@ -157,6 +157,13 @@ assert.strictEqual(Sheet.colName(27), 'AB');
   assert.deepStrictEqual(e.charts[0].err, { C: 'A' });
   Sheet.removeColumn(e, 0);                               // the error column goes: no error bars left
   assert.strictEqual(e.charts[0].err, undefined);
+  // The column that tells repeats apart follows it, and goes when it does.
+  const g = table(['number', 'text', 'number'], [['1', 'wt', '2']]);
+  g.charts = [{ id: 'c1', kind: 'line', x: 'A', y: ['C'], combine: true, by: 'B' }];
+  Sheet.moveColumn(g, 1, 0);
+  assert.strictEqual(g.charts[0].by, 'A');
+  Sheet.removeColumn(g, 0);
+  assert.strictEqual(g.charts[0].by, undefined);
   const plain = table(['text', 'number'], [['a', '1']]);
   Sheet.moveColumn(plain, 0, 1);
   assert.strictEqual(plain.charts, undefined);            // a table without charts gets none

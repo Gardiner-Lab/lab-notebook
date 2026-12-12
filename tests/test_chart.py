@@ -335,7 +335,7 @@ def test_a_fitted_line_is_the_same_as_slope_and_intercept_in_a_table():
     assert 'lm(y ~ x' in script and 'geom_smooth(' in script
     out = chart.run(t, _chart('scatter', fit='linear'))['output']
     assert re.search(r'y +2\.2 +0\.6 +0\.6 +5', out), out                 # intercept, slope, R², n: as SLOPE etc.
-    assert 'y = 2.2 + 0.6' in chart.svg(t, _chart('scatter', fit='linear'))[0]   # the equation under the chart
+    assert 'y = 2.2 + 0.6 × x, R² = 0.600' in chart.svg(t, _chart('scatter', fit='linear'))[0]   # the equation under the chart
 
 
 def test_log_axes_leave_out_what_they_cannot_show_and_fit_through_logarithms():
@@ -458,3 +458,36 @@ def test_a_chart_downloads_for_rstudio_as_its_table_and_code(as_user):
     assert z.read('growth.csv').decode().splitlines()[0] == 'row,Hour,OD,SD'
     assert ana.get(f'/api/notes/{page["id"]}/charts/nope/r.zip').status_code == 404
     assert as_user('ben').get(f'/api/notes/{page["id"]}/charts/c1/r.zip').status_code in (403, 404)
+
+
+# --- repeats told apart by a column of their own ----------------------------------------------------
+
+GENOTYPES = _table([('Hour', 'number'), ('Genotype', 'text'), ('OD', 'number'), ('Rep', 'number')],
+                   [[h, g, od, rep] for h, g, od, rep in [
+                       ['0', 'wt', '0.10', '1'], ['0', 'wt', '0.12', '2'], ['0', 'mut', '0.10', '1'], ['0', 'mut', '0.08', '2'],
+                       ['1', 'wt', '0.20', '1'], ['1', 'wt', '0.24', '2'], ['1', 'mut', '0.13', '1'], ['1', 'mut', '0.15', '2'],
+                       ['2', '', '0.5', '1']]])
+
+
+def test_repeats_are_told_apart_by_the_column_chosen_each_of_its_values_a_series():
+    ch = _chart('line', y=('C',), combine=True, by='B')
+    data = chart.series(GENOTYPES, ch)
+    assert [s['name'] for s in data['series']] == ['wt', 'mut', '(blank)'] and data['by'] == 'Genotype'
+    script, _ = chart.code(GENOTYPES, ch)
+    assert 'group = data$Genotype' in script and 'values$series <- values$group' in script
+    assert 'y = "OD"' in script and 'legend.position = "top"' in script      # the side axis is still OD
+    out = chart.run(GENOTYPES, ch)['output']
+    # wt at hour 0: mean 0.11 of rows 1, 2; mut at hour 1: 0.14 of rows 7, 8.
+    assert re.search(r'wt 0 0\.11 0\.01414\d* 2 +1, 2', out) and re.search(r'mut 1 0\.14 0\.01414\d* 2 +7, 8', out), out
+    hover = _hover(chart.svg(GENOTYPES, ch)[0])
+    assert len(hover) == 5 and 'wt: 0.22 ± 0.02828 at Hour 1 (row 5, 6), mean of 2' in hover
+    # Two plotted columns: each column and genotype a series of its own.
+    two = chart.series(GENOTYPES, _chart('line', y=('C', 'D'), combine=True, by='B'))
+    assert [s['name'] for s in two['series']][:3] == ['OD · wt', 'OD · mut', 'OD · (blank)']
+    assert len(chart.svg(GENOTYPES, _chart('bar', y=('C',), combine=True, by='B'))[0]) > 0
+    # Without combining, a column chosen does nothing; and it must be another column than those already used.
+    assert chart.series(GENOTYPES, _chart('line', y=('C',), by='B'))['by'] is None
+    kept = content.clean_charts([{'id': 'c', 'x': 'A', 'y': ['C'], 'combine': True, 'by': 'b'},
+                                 {'id': 'd', 'x': 'A', 'y': ['C'], 'combine': True, 'by': 'A'},
+                                 {'id': 'e', 'x': 'A', 'y': ['C'], 'by': 'B'}], 4)
+    assert kept[0]['by'] == 'B' and 'by' not in kept[1] and 'by' not in kept[2]

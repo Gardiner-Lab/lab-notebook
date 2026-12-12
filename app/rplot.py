@@ -108,7 +108,9 @@ def script(data: dict, chart: dict, colours: List[str], frame: dict) -> str:
     title = chart.get('title') or ''
     xname = chart.get('xLabel') or data['x']['name']
     many = len(names) > 1
-    yname = chart.get('yLabel') or ('' if many else names[0])
+    columns = data.get('columns') or names
+    by = chart.get('by') if combine and data.get('by') else None
+    yname = chart.get('yLabel') or (columns[0] if len(columns) == 1 else '')
 
     def column(letter: str, number: bool) -> str:
         """A column of `data`: as numbers (text in it read as NA), or as words."""
@@ -139,14 +141,25 @@ def script(data: dict, chart: dict, colours: List[str], frame: dict) -> str:
     x = column(chart['x'], numeric)
     parts = []
     for k, letter in enumerate(chart['y']):
-        fields = [f'series = {r_string(names[k])}', f'x = {x}', f'y = {column(letter, True)}']
+        fields = [f'series = {r_string(columns[k])}', f'x = {x}', f'y = {column(letter, True)}']
+        if by:
+            fields.append(f'group = {column(by, False)}')
         if has_err and not combine:
             fields.append(f'err = abs({column(errs[letter], True)})' if errs.get(letter) else 'err = NA')
         fields.append('row = data$row')
         parts.append('data.frame(' + ', '.join(fields) + ')')
     say('values <- ' + (parts[0] if len(parts) == 1 else 'rbind(\n  ' + ',\n  '.join(parts) + '\n)'))
     say('values <- values[!is.na(values$x) & !is.na(values$y), ]')
-    say(f'values$series <- factor(values$series, levels = c({", ".join(r_string(n) for n in names)}))')
+    if by:
+        say('')
+        say(f'# Repeats are told apart by {_comment(data["by"])}: each of its values is a series of its own,')
+        say('# in the order they first come in the table.')
+        say('values$group[is.na(values$group)] <- "(blank)"')
+        say('values$series <- ' + ('paste(values$series, values$group, sep = " \\u00b7 ")' if len(columns) > 1 else 'values$group'))
+        say('values$group <- NULL')
+        say('values$series <- factor(values$series, levels = unique(values$series))')
+    else:
+        say(f'values$series <- factor(values$series, levels = c({", ".join(r_string(n) for n in names)}))')
     if not numeric:
         cats = data['categories']
         if not combine and len(set(cats)) < len(cats):
@@ -179,7 +192,7 @@ def script(data: dict, chart: dict, colours: List[str], frame: dict) -> str:
         say('}))')
         say('if (!is.null(fits)) {')
         say('  print(fits, row.names = FALSE)')
-        say(f'  fits$equation <- sprintf("%s = %s %s %s %s   R\\u00b2 = %.3f", {r_string(lhs)},')
+        say(f'  fits$equation <- sprintf("%s = %s %s %s %s, R\\u00b2 = %.3f", {r_string(lhs)},')
         say(f'    signif(fits$intercept, 4), ifelse(fits$slope < 0, "\\u2212", "+"), signif(abs(fits$slope), 4),')
         say(f'    {r_string("× " + rhs)}, fits$r.squared)')
         say('}')
@@ -188,7 +201,7 @@ def script(data: dict, chart: dict, colours: List[str], frame: dict) -> str:
         what = 'standard deviation (SD)' if spread == 'sd' else 'standard error of the mean (SE)'
         err = 'sd(d$y)' if spread == 'sd' else 'sd(d$y) / sqrt(nrow(d))'
         say('')
-        say(f'# Repeats combined: the rows with the same x are one point, their mean, with the')
+        say(f'# Repeats combined: the rows with the same x{" (and the same " + _comment(data["by"]) + ")" if by else ""} are one point, their mean, with the')
         say(f'# {what} as its error bar; n is how many rows.')
         say('plotted <- do.call(rbind, lapply(split(values, list(values$series, values$x), drop = TRUE), function(d) {')
         say(f'  data.frame(series = d$series[1], x = d$x[1], y = mean(d$y), err = if (nrow(d) > 1) {err} else NA,')
@@ -200,7 +213,10 @@ def script(data: dict, chart: dict, colours: List[str], frame: dict) -> str:
         say('plotted <- values')
 
     say('')
-    say(f'colours <- c({", ".join(f"{r_string(n)} = {r_string(c)}" for n, c in zip(names, colours))})')
+    if by:
+        say(f'colours <- c({", ".join(r_string(c) for c in colours)})   # the series in turn')
+    else:
+        say(f'colours <- c({", ".join(f"{r_string(n)} = {r_string(c)}" for n, c in zip(names, colours))})')
     say('')
     lines_of_plot: List[str] = []
     add = lines_of_plot.append
@@ -208,7 +224,10 @@ def script(data: dict, chart: dict, colours: List[str], frame: dict) -> str:
         add('ggplot(plotted, aes(x, y, fill = series, group = series))')
         add('geom_col(position = position_dodge(width = 0.8), width = 0.8)')
     else:
-        say(f'shapes <- c({", ".join(f"{r_string(n)} = {SHAPES[k % len(SHAPES)]}" for k, n in enumerate(names))})')
+        if by:
+            say(f'shapes <- rep_len(c({", ".join(str(v) for v in SHAPES)}), {len(names)})')
+        else:
+            say(f'shapes <- c({", ".join(f"{r_string(n)} = {SHAPES[k % len(SHAPES)]}" for k, n in enumerate(names))})')
         add('ggplot(plotted, aes(x, y, colour = series, shape = series, group = series))')
         if kind == 'line':
             add('geom_line(linewidth = 0.8)')

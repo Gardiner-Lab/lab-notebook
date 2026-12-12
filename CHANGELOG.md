@@ -4,6 +4,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
+### Added
+- **Choose the column that tells repeats apart.** Combine repeats can now group rows by a column as well as by
+  the value along the bottom: choose Genotype, and in a growth curve each hour's wt rows become one point and its
+  mutant rows another, each genotype a line (or set of bars) of its own, in its own colour and named in the
+  legend. The R code does the same, from the table's column.
+
+### Fixed
+- A fitted line's equation and its R² ran together under the chart ("… × x R² = 0.998"); a comma now parts them.
 
 ## [0.47.0] - 2026-12-12
 ### Added
