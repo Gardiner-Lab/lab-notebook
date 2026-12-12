@@ -14,6 +14,11 @@ and the project uses [semantic versioning](https://semver.org/).
   under the chart opens it) with that script, as it ran, and what it printed: the means, the fitted lines.
   It is made again whenever the chart or its table changes, cannot be changed itself, and goes with its chart.
   Copied into R or RStudio, the script draws the same chart.
+- **Charts' data and code for RStudio.** The script reads the table as a data frame from a CSV file (a row per
+  row of the table, a column per column, named so R can use them: data$OD600), as you would write it yourself.
+  For R, under a chart, and Download for R, on its R code page, give a ZIP of that CSV and chart.R: unzipped
+  and run in RStudio, it draws the same chart and prints the same numbers. The R code page shows the data
+  frame too.
 - **Standard curves in a table.** SLOPE, INTERCEPT, RSQ and FORECAST (FORECAST.LINEAR) fit a straight line as
   Excel does, so a Bradford curve's unknowns can be read off in the table: =FORECAST(B7, A1:A6, B1:B6).
 

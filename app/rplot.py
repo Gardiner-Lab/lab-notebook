@@ -82,10 +82,18 @@ def _comment(text: str) -> str:
     return ' '.join(str(text).split())
 
 
-def script(data: dict, chart: dict, colours: List[str], table_title: str = '') -> str:
+def _column_index(letter: str) -> int:
+    index = 0
+    for ch in letter:
+        index = index * 26 + (ord(ch) - 64)
+    return index - 1
+
+
+def script(data: dict, chart: dict, colours: List[str], frame: dict) -> str:
     """
-    The R script for a chart. `data` is chart.series's: the x column, each plotted column's points
-    (x, y, row) and error values, and the words along the bottom when they are words.
+    The R script for a chart. `frame` is chart.frame's: the table as a CSV, which the script reads into a
+    data frame, `data`, and the R names of its columns. `data` is chart.series's: each plotted column's
+    name and points, and the words along the bottom when they are words.
     """
     kind = chart['kind']
     numeric = data['x']['numeric']
@@ -95,57 +103,58 @@ def script(data: dict, chart: dict, colours: List[str], table_title: str = '') -
     log_y = bool(chart.get('logY'))
     fit = chart.get('fit') == 'linear' and kind != 'bar'
     names = [s['name'] for s in data['series']]
-    has_err = combine or any(s.get('err') for s in data['series'])
+    errs = chart.get('err') or {}
+    has_err = combine or bool(errs)
     title = chart.get('title') or ''
     xname = chart.get('xLabel') or data['x']['name']
     many = len(names) > 1
     yname = chart.get('yLabel') or ('' if many else names[0])
 
-    # One row per value plotted. Words along the bottom are kept in the table's order; when repeats
-    # are not combined, a word that comes again is told apart by its row, so each row is a place.
-    rows = []
-    for k, s in enumerate(data['series']):
-        for x, y, r in s['points']:
-            rows.append((k, x, y, (s.get('err') or {}).get(r), r))
-    if not numeric:
-        cats = data['categories']
-        if combine:
-            labels = [cats[int(x)] for _, x, _, _, _ in rows]
-            levels = list(dict.fromkeys(cats))
-        else:
-            seen: Dict[str, int] = {}
-            for c in cats:
-                seen[c] = seen.get(c, 0) + 1
-            row_of = {}
-            for _, x, _, _, r in rows:
-                row_of[int(x)] = r
-            place = [c if seen[c] == 1 else f'{c} (row {row_of.get(i, i) + 1})' for i, c in enumerate(cats)]
-            labels = [place[int(x)] for _, x, _, _, _ in rows]
-            levels = list(dict.fromkeys(place))
+    def column(letter: str, number: bool) -> str:
+        """A column of `data`: as numbers (text in it read as NA), or as words."""
+        c = _column_index(letter)
+        ref = f'data${frame["names"][c]}'
+        if number and not frame['numeric'][c]:
+            return f'suppressWarnings(as.numeric({ref}))'
+        if not number and frame['numeric'][c]:
+            return f'as.character({ref})'
+        return ref
 
     lines: List[str] = []
     say = lines.append
+    table = frame.get('title') or ''
     say(f'# Chart{" " + r_string(title) if title else ""}'
-        f'{" of the table " + r_string(table_title) if table_title else ""}, from Lab Notebook.')
+        f'{" of the table " + r_string(table) if table else ""}, from Lab Notebook.')
     say('# The notebook ran this script to draw the chart and work out its numbers. Run it in R')
     say('# (with ggplot2: install.packages("ggplot2")) to get the same chart, chart.svg, and output.')
     say('library(ggplot2)')
     say('')
-    say('# The table\'s values, as the page works them out: one row per value plotted.')
-    say(f'# x is {_comment(data["x"]["name"])}; row is the table\'s row'
-        + ('; err the error bar\'s size, from the column chosen for it.' if has_err and not combine else '.'))
-    say('values <- data.frame(')
-    series_items = [r_string(names[k]) for k, *_ in rows]
-    say(f'  series = factor({_vector(series_items, 6, "  ")}, levels = {_vector([r_string(n) for n in names], 6, "  ")}),')
-    if numeric:
-        say(f'  x = {_vector([r_number(x) for _, x, _, _, _ in rows], 10, "  ")},')
-    else:
-        say(f'  x = factor({_vector([r_string(lb) for lb in labels], 6, "  ")}, levels = {_vector([r_string(lv) for lv in levels], 6, "  ")}),')
-    say(f'  y = {_vector([r_number(y) for _, _, y, _, _ in rows], 10, "  ")},')
-    if has_err and not combine:
-        say(f'  err = {_vector([r_number(e) for _, _, _, e, _ in rows], 10, "  ")},')
-    say(f'  row = {_vector([f"{r + 1}L" for *_, r in rows], 12, "  ")}')
-    say(')')
+    say('# The table, as the page works it out: a row per row of the table (its number in row),')
+    say('# a column per column. A cell with nothing in it, or still to be filled in, is NA.')
+    say(f'# Keep {frame["file"]} beside this script, or give read.csv its full path.')
+    say(f'data <- read.csv({r_string(frame["file"])}, na.strings = "")')
+    say('')
+    say('# The values plotted, one row each: series is the column plotted, x the value along the bottom'
+        + (', err the error bar\'s size.' if has_err and not combine else '.'))
+    x = column(chart['x'], numeric)
+    parts = []
+    for k, letter in enumerate(chart['y']):
+        fields = [f'series = {r_string(names[k])}', f'x = {x}', f'y = {column(letter, True)}']
+        if has_err and not combine:
+            fields.append(f'err = abs({column(errs[letter], True)})' if errs.get(letter) else 'err = NA')
+        fields.append('row = data$row')
+        parts.append('data.frame(' + ', '.join(fields) + ')')
+    say('values <- ' + (parts[0] if len(parts) == 1 else 'rbind(\n  ' + ',\n  '.join(parts) + '\n)'))
+    say('values <- values[!is.na(values$x) & !is.na(values$y), ]')
+    say(f'values$series <- factor(values$series, levels = c({", ".join(r_string(n) for n in names)}))')
+    if not numeric:
+        cats = data['categories']
+        if not combine and len(set(cats)) < len(cats):
+            say('# Rows with the same name along the bottom are each a place of their own, told apart by their row.')
+            say('named <- unique(values[c("row", "x")])')
+            say('shared <- values$x %in% named$x[duplicated(named$x)]')
+            say('values$x[shared] <- paste0(values$x[shared], " (row ", values$row[shared], ")")')
+        say('values$x <- factor(values$x, levels = unique(values$x[order(values$row)]))   # in the table\'s order')
 
     for on, axis in ((log_x, 'x'), (log_y, 'y')):
         if on:
@@ -256,9 +265,16 @@ def available() -> bool:
     return shutil.which('Rscript') is not None
 
 
-def run(code: str) -> Dict[str, Any]:
-    """Run a chart's script: {svg, output}. Kept by the script's text, so the same chart draws at once again."""
-    key = hashlib.sha256(code.encode()).hexdigest()
+def run(code: str, files: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+    """
+    Run a chart's script, with the files it reads (its table's CSV) beside it: {svg, output}. Kept by the
+    script and its files, so the same chart draws at once again.
+    """
+    files = files or {}
+    for name in files:
+        if not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,40}\.csv', name):
+            raise RError('A chart reads only its own table')
+    key = hashlib.sha256(json.dumps([code, sorted(files.items())]).encode()).hexdigest()
     with _LOCK:
         if key in _CACHE:
             _CACHE.move_to_end(key)
@@ -268,6 +284,9 @@ def run(code: str) -> Dict[str, Any]:
     with _RUNNING, tempfile.TemporaryDirectory(prefix='chart-') as folder:
         with open(os.path.join(folder, 'chart.R'), 'w', encoding='utf-8') as f:
             f.write(code)
+        for name, text in files.items():
+            with open(os.path.join(folder, name), 'w', encoding='utf-8') as f:
+                f.write(text)
         env = {'PATH': os.environ.get('PATH', '/usr/bin:/bin'), 'HOME': folder, 'LANG': 'C.UTF-8', 'LC_ALL': 'C.UTF-8',
                'R_LIBS_USER': '/nonexistent'}
         try:

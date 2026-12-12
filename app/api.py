@@ -404,6 +404,18 @@ def remove_chart_palette(person, set_id):
     return jsonify({'mine': palettes.mine(person)})
 
 
+@api.get('/notes/<note_id>/charts/<chart_id>/r.zip')
+@signed_in
+def chart_for_r(person, note_id, chart_id):
+    """A saved chart's table as a CSV and its R code as chart.R, zipped, to open in RStudio."""
+    import io
+    name, data = notes.r_download(person, note_id, chart_id)
+    response = send_file(io.BytesIO(data), mimetype='application/zip', as_attachment=True, download_name=name)
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    response.headers['Cache-Control'] = 'private, no-store'
+    return response
+
+
 @api.post('/chart')
 @signed_in
 def draw_chart(person):

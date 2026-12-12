@@ -320,11 +320,10 @@ REPEATS = _table([('Hour', 'number'), ('OD', 'number'), ('SD', 'number')],
 
 
 def test_combined_repeats_are_their_mean_with_the_sd_or_se():
-    script, _ = chart.code(REPEATS, _chart('scatter', combine=True, spread='sd'))
-    out = rplot.run(script)['output']
+    out = chart.run(REPEATS, _chart('scatter', combine=True, spread='sd'))['output']
     # Hour 0: mean 0.2, SD 0.1414; hour 2 has one row, so no SD.
     assert re.search(r'OD 0 0\.2 0\.1414\d* 2 1, 2', out) and re.search(r'OD 2 0\.8 +NA 1 +5', out), out
-    se = rplot.run(chart.code(REPEATS, _chart('scatter', combine=True, spread='se'))[0])['output']
+    se = chart.run(REPEATS, _chart('scatter', combine=True, spread='se'))['output']
     assert re.search(r'OD 0 0\.2 0\.1 2 1, 2', se), se
     hover = _hover(chart.svg(REPEATS, _chart('scatter', combine=True))[0])
     assert 'OD: 0.2 ± 0.1414 at Hour 0 (row 1, 2), mean of 2' in hover and len(hover) == 3
@@ -334,7 +333,7 @@ def test_a_fitted_line_is_the_same_as_slope_and_intercept_in_a_table():
     t = _table([('x', 'number'), ('y', 'number')], [[str(k + 1), y] for k, y in enumerate(['2', '4', '5', '4', '5'])])
     script, _ = chart.code(t, _chart('scatter', fit='linear'))
     assert 'lm(y ~ x' in script and 'geom_smooth(' in script
-    out = rplot.run(script)['output']
+    out = chart.run(t, _chart('scatter', fit='linear'))['output']
     assert re.search(r'y +2\.2 +0\.6 +0\.6 +5', out), out                 # intercept, slope, R², n: as SLOPE etc.
     assert 'y = 2.2 + 0.6' in chart.svg(t, _chart('scatter', fit='linear'))[0]   # the equation under the chart
 
@@ -343,7 +342,7 @@ def test_log_axes_leave_out_what_they_cannot_show_and_fit_through_logarithms():
     t = _table([('Hour', 'number'), ('OD', 'number')], [['0', '0'], ['1', '0.1'], ['2', '0.2'], ['3', '0.4']])
     script, _ = chart.code(t, _chart('line', fit='linear', logY=True))
     assert 'lm(log10(y) ~ x' in script and 'scale_y_log10()' in script
-    out = rplot.run(script)['output']
+    out = chart.run(t, _chart('line', fit='linear', logY=True))['output']
     assert 'Left out 1 value(s) of 0 or less' in out
     assert re.search(r'OD +-1\.30103 +0\.30103', out), out                         # doubling each hour
     assert len(_hover(chart.svg(t, _chart('line', logY=True))[0])) == 3
@@ -351,7 +350,7 @@ def test_log_axes_leave_out_what_they_cannot_show_and_fit_through_logarithms():
 
 def test_error_bars_come_from_the_column_chosen_for_them():
     script, _ = chart.code(REPEATS, _chart('scatter', err={'B': 'C'}))
-    assert 'err = c(0.01, 0.02, 0.01, 0.03, NA)' in script and 'geom_errorbar(' in script
+    assert 'err = abs(data$SD)' in script and 'geom_errorbar(' in script
     assert 'OD: 0.3 ± 0.02 at Hour 0 (row 2)' in _hover(chart.svg(REPEATS, _chart('scatter', err={'B': 'C'}))[0])
 
 
@@ -371,8 +370,7 @@ def test_nothing_typed_into_a_table_runs_as_r():
     folder = tempfile.mkdtemp()
     sneaky = f'"); file.create("{folder}/pwned"); ("\\n`\u2028'
     t = _table([('Sample', 'text'), (sneaky, 'number')], [[sneaky, '1'], ['b', '2']])
-    script, _ = chart.code(t, _chart('bar', title=sneaky, xLabel=sneaky))
-    picture = rplot.run(script)['svg']
+    picture = chart.run(t, _chart('bar', title=sneaky, xLabel=sneaky))['svg']
     ElementTree.fromstring(picture)
     assert not os.path.exists(f'{folder}/pwned')
     assert rplot.r_string('a"b\\c\nd') == '"a\\"b\\\\c\\nd"'
@@ -381,8 +379,30 @@ def test_nothing_typed_into_a_table_runs_as_r():
 def test_the_script_runs_as_shown_and_the_same_script_is_drawn_once():
     script, _ = chart.code(GROWTH, _chart())
     assert script.startswith('# Chart') and 'library(ggplot2)' in script and 'ggsave("chart.svg"' in script
-    first = rplot.run(script)
-    assert rplot.run(script) is first
+    made = chart.r_files(GROWTH, _chart())
+    first = rplot.run(made['script'], made['files'])
+    assert rplot.run(made['script'], made['files']) is first
+    with pytest.raises(rplot.RError):
+        rplot.run(made['script'], {'../elsewhere.csv': ''})       # a chart reads only its own table
+
+
+def test_the_table_is_a_data_frame_with_names_r_can_use():
+    t = _table([('Time (h)', 'number'), ('OD600', 'number'), ('', 'text'), ('row', 'number'), ('2nd', 'number'),
+                ('Mixed', 'number'), ('Added', 'check')],
+               [['0', '0.05', 'wt', '1', '2', '3', None], ['', '', '', '', '', '', None], ['1', '', 'mut', '', '', 'n/a', None]])
+    t['title'] = 'OD600 <b>repeats</b>'
+    data = chart.frame(t)
+    assert data['file'] == 'od600-repeats.csv'
+    assert data['names'] == ['Time_h', 'OD600', 'C', 'row_2', 'E_2nd', 'Mixed', 'Added']
+    # A row per row with something in it (its number kept), empty cells empty (NA in R), ticks TRUE or FALSE.
+    assert data['csv'].splitlines() == ['row,Time_h,OD600,C,row_2,E_2nd,Mixed,Added',
+                                        '1,0,0.05,wt,1,2,3,FALSE', '3,1,,mut,,,n/a,FALSE']
+    assert data['numeric'] == [True, True, False, True, True, False, False]
+    # A column with words in it is read as numbers where it is plotted.
+    script, _ = chart.code(t, _chart('scatter', x='A', y=('F',)))
+    assert 'data <- read.csv("od600-repeats.csv", na.strings = "")' in script
+    assert 'x = data$Time_h, y = suppressWarnings(as.numeric(data$Mixed))' in script
+    assert chart.run(t, _chart('scatter', x='A', y=('F',)))['svg'].count('<title>') == 1
 
 
 # --- each chart's R code, on a page of its own ----------------------------------------------------
@@ -398,9 +418,15 @@ def test_each_chart_has_its_r_code_on_a_page_under_its_own_that_follows_it(as_us
     note = ana.get(f'/api/notes/{page["id"]}').get_json()['note']
     code_id = note['chart_pages']['c1']
     code = ana.get(f'/api/notes/{code_id}').get_json()['note']
-    assert code['title'] == 'R code: OD over time' and code['chart_code'] and not code['can_edit'] and not code['can_delete']
-    html = ''.join(b['html'] for b in code['content'])
-    assert '<pre><code># Chart "OD over time" of the table "Growth"' in html and 'values &lt;- data.frame(' in html
+    assert code['title'] == 'R code: OD over time' and not code['can_edit'] and not code['can_delete']
+    assert code['chart_code'] == {'page': page['id'], 'chart': 'c1'}
+    html = ''.join(b.get('html', '') for b in code['content'])
+    assert '<pre><code># Chart "OD over time" of the table "Growth"' in html
+    assert 'data &lt;- read.csv("growth.csv", na.strings = "")' in html
+    # The data frame, as R reads it.
+    frame = next(b for b in code['content'] if b['type'] == 'table')
+    assert frame['title'] == 'data: growth.csv' and [c['name'] for c in frame['columns']] == ['row', 'Hour', 'OD', 'SD']
+    assert frame['rows'][1]['cells'] == ['2', '0', '0.3', '0.02']
     assert '0.1414' in html                                                 # what R printed
     # It cannot be changed itself.
     assert ana.put(f'/api/notes/{code_id}', json={'title': 'x', 'content': []}).status_code == 403
@@ -409,9 +435,26 @@ def test_each_chart_has_its_r_code_on_a_page_under_its_own_that_follows_it(as_us
     content_now[0]['rows'][4]['cells'][1] = '0.9'
     r = ana.put(f'/api/notes/{page["id"]}', json={'content': content_now, 'base_version': note['version']})
     assert r.status_code == 200, r.get_json()
-    assert 'c(0.1, 0.3, 0.4, 0.6, 0.9)' in ''.join(b['html'] for b in ana.get(f'/api/notes/{code_id}').get_json()['note']['content'])
+    frame = next(b for b in ana.get(f'/api/notes/{code_id}').get_json()['note']['content'] if b['type'] == 'table')
+    assert frame['rows'][4]['cells'] == ['5', '2', '0.9', '']
     saved = r.get_json()['note']
     saved['content'][0].pop('charts')
     r = ana.put(f'/api/notes/{page["id"]}', json={'content': saved['content'], 'base_version': saved['version']})
     assert r.get_json()['note']['chart_pages'] == {}
     assert ana.get(f'/api/notes/{code_id}').status_code == 404
+
+
+def test_a_chart_downloads_for_rstudio_as_its_table_and_code(as_user):
+    import zipfile
+    ana = as_user('ana')
+    table = {'type': 'table', 'title': 'Growth', **REPEATS, 'charts': [_chart('scatter', combine=True, title='OD over time')]}
+    page = _page(ana, 'Growth curve', [table])
+    r = ana.get(f'/api/notes/{page["id"]}/charts/c1/r.zip')
+    assert r.status_code == 200 and r.mimetype == 'application/zip'
+    assert 'od-over-time-r.zip' in r.headers['Content-Disposition']
+    z = zipfile.ZipFile(io.BytesIO(r.data))
+    assert sorted(z.namelist()) == ['chart.R', 'growth.csv']
+    assert 'read.csv("growth.csv"' in z.read('chart.R').decode()
+    assert z.read('growth.csv').decode().splitlines()[0] == 'row,Hour,OD,SD'
+    assert ana.get(f'/api/notes/{page["id"]}/charts/nope/r.zip').status_code == 404
+    assert as_user('ben').get(f'/api/notes/{page["id"]}/charts/c1/r.zip').status_code in (403, 404)

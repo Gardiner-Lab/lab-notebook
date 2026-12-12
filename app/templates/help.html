@@ -279,7 +279,13 @@
            own under the page with the table (<b><img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/code.svg" alt=""> R code</b> under the chart opens it): the code
            that drew the chart and worked out its numbers, with the table's values in it, and what it printed, such
            as the means and the fitted line. It is made again whenever the chart or its table changes, and goes when
-           the chart does. Copy it into R or RStudio to get the same chart, change it, or take the analysis further.</p>
+           the chart does.</p>
+        <p><b>To take it to RStudio</b>, click <b><img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/save.svg" alt=""> For R</b> under the chart (or <b>Download for R</b> on its R code page).
+           It gives a ZIP of the table as a CSV file and the code as chart.R. Unzip it, open chart.R and run it: it
+           reads the CSV into a data frame, <code>data</code>, with a row per row of the table and a column per
+           column, named so R can use them (<code>data$OD600</code>), then draws the chart and prints its numbers.
+           From there the data frame is yours to analyse further. The R code page shows the same data frame as a
+           table, so you can see what R gets.</p>
         <p>The chart is drawn from the table and changes with it. A scaled column plots its amounts for the
            reactions set, and cells still to be filled in are left out. Move or remove a column and the chart
            follows. Under a chart, <b><img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/pencil.svg" alt=""> Change…</b> changes it and <img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/trash.svg" alt="Remove"> removes it (the table stays).</p>

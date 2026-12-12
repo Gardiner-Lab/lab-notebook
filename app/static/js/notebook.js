@@ -2836,6 +2836,10 @@ const Blocks = {
             if (page) App.open(page);
             else toast('Its R code page is made when the page is saved: in a moment.', 'info');
           } }, glyph('code'), ' R code'),
+        // The table as a CSV and this chart's R code, zipped, to open in RStudio (as the page is saved).
+        el('a', { class: 'btn btn-secondary btn-sm', href: url(`/api/notes/${ctx.noteId}/charts/${encodeURIComponent(chart.id)}/r.zip`),
+          download: '', title: 'Download the table as a CSV and this chart\'s R code (chart.R), zipped, to open in RStudio' },
+        glyph('save'), ' For R'),
         ctx.editable ? el('button', { class: 'btn btn-secondary btn-sm', onclick: () => editChart(chart) }, glyph('pencil'), ' Change…') : null,
         ctx.editable ? el('button', { class: 'icon-btn', title: 'Remove this chart (the table stays)', 'aria-label': 'Remove this chart', onclick: () => {
           block.charts = block.charts.filter((x) => x.id !== chart.id);
@@ -3606,7 +3610,7 @@ const App = {
     // ctx.todo: a week's to-do list, whose tasks move on to next week; a meeting's action items do not.
     // ctx.onTodo: a meeting's action items on people's to-do lists ({item id: [{username, done_at}]}).
     const ctx = { editable, todo: note.type === 'todo', meeting: note.type === 'meeting' ? note.id : null,
-      onTodo: note.on_todo || {}, changed: () => this.changed(), chartPages: () => note.chart_pages || {} };
+      onTodo: note.on_todo || {}, changed: () => this.changed(), chartPages: () => note.chart_pages || {}, noteId: note.id };
 
     const crumbs = el('nav', { class: 'crumbs' }, note.path.slice(0, -1).map((p, i) => [
       i ? el('span', { class: 'crumb-sep' }, '›') : null,
@@ -3701,7 +3705,14 @@ const App = {
       });
       new MutationObserver(() => this.markCurrent(blocks, this._current)).observe(blocks, { childList: true });
     }
-    put(box, crumbs, el('div', { class: 'note-head' }, title), meta, this.attributeBar(note), this.bookingsPanel(note),
+    // A chart's R code page: its data and code to take to RStudio, and the page with the chart.
+    const forR = note.chart_code ? el('div', { class: 'chart-code-bar' },
+      el('a', { class: 'btn btn-primary btn-sm', download: '',
+        href: url(`/api/notes/${note.chart_code.page}/charts/${encodeURIComponent(note.chart_code.chart)}/r.zip`) },
+      glyph('save'), ' Download for R'),
+      el('span', { class: 'hint' }, ' The table as a CSV and this code as chart.R, zipped. '),
+      el('a', { href: `#note=${note.chart_code.page}`, onclick: (e) => { e.preventDefault(); this.open(note.chart_code.page); } }, 'Back to the chart')) : null;
+    put(box, crumbs, el('div', { class: 'note-head' }, title), meta, forR, this.attributeBar(note), this.bookingsPanel(note),
       this.meetingPanel(note), Projects.taskPanel(note), blocks, editable ? this.insertBar(note, blocks, ctx) : null, note.has_children ? this.childCards(note) : null,
       this.attachmentPanel(note), this.linksPanel(note));
   },

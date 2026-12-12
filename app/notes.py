@@ -28,6 +28,8 @@ minutes of each other make one revision, as in Trilium), and any revision can
 be restored, which is a revision too.
 """
 
+import csv
+import io
 import json
 import logging
 import re
@@ -291,7 +293,7 @@ def get(person: Person, note_id: str) -> dict:
                        'parent_owner': r['owner']} for r in found if can_view(person, r)]
         share_roots = _share_roots(conn, row)
         shared_root = any(r['id'] == note_id for r in share_roots)
-        chart_code = is_chart_code(conn, note_id)
+        chart_code = chart_of_code(conn, note_id)
         backlinks = [r for r in conn.execute(
             "SELECT n.* FROM links l JOIN notes n ON n.id = l.note_id "
             "WHERE l.target_type = 'note' AND l.target_id = ? AND n.deleted_at IS NULL "
@@ -308,9 +310,9 @@ def get(person: Person, note_id: str) -> dict:
             'other_places': len(found) - len(placements),
             # The shared pages it is in, to work on together, and who with.
             'shared_in': [{**r, 'with': _share_labels(conn, r['id'])} for r in share_roots],
-            'can_edit': can_edit(person, row) and not chart_code,
+            'can_edit': can_edit(person, row) and chart_code is None,
             'can_delete': can_edit(person, row) and row['type'] not in ('notebook', 'library', 'task')
-                          and not (shared_root and row['owner'] != person.username) and not chart_code,
+                          and not (shared_root and row['owner'] != person.username) and chart_code is None,
             # A chart's R code page, made from the chart (it cannot be changed itself); a page's charts' ones.
             'chart_code': chart_code,
             'chart_pages': _chart_pages(conn, note_id) if '"charts"' in (row['content'] or '') else {},
@@ -738,30 +740,81 @@ def is_chart_code(conn, note_id: str) -> bool:
                         (note_id, CHART_CODE)).fetchone() is not None
 
 
+def chart_of_code(conn, note_id: str) -> Optional[Dict[str, str]]:
+    """Which chart a chart's R code page is of: {page, chart}; None for any other page."""
+    row = conn.execute('SELECT a.value, b.parent_id FROM attributes a JOIN branches b ON b.note_id = a.note_id '
+                       'WHERE a.note_id = ? AND a.name = ? LIMIT 1', (note_id, CHART_CODE)).fetchone()
+    return {'page': row['parent_id'], 'chart': row['value']} if row else None
+
+
+def find_chart(blocks: list, chart_id: str) -> Optional[Tuple[dict, dict]]:
+    """A chart of a page's tables, with its table: (table, chart)."""
+    for table in _tables_of(blocks):
+        for chart in table.get('charts') or []:
+            if chart.get('id') == chart_id:
+                return table, chart
+    return None
+
+
 def chart_code_page(table: dict, chart: dict) -> Tuple[str, list]:
-    """The title and content of a chart's "R code" page: what the chart is, its script, and what that printed."""
+    """
+    The title and content of a chart's "R code" page: what the chart is, the table as R reads it (the
+    data frame), the script, and what it printed.
+    """
     from app import chart as chart_mod, rplot
     name = chart.get('title') or content_mod.cell_text(table.get('title') or '').strip() or 'Chart'
     intro = (f'<p>The R code that draws the chart <b>{escape(name)}</b> and works out its numbers, and what it '
              'printed. The notebook ran this code to make the chart, from the table\'s values as they are now. '
              'It is made again whenever the chart or its table changes, so it is not changed here: change '
-             'the chart or the table instead.</p>'
-             '<p>To run it yourself, in R or RStudio: install ggplot2 once (<code>install.packages("ggplot2")</code>), '
-             'then run the code. It prints the same numbers and saves the chart as chart.svg.</p>')
-    script, _ = chart_mod.code(table, chart)
-    if not script:
+             'the chart or the table instead.</p>')
+    made = chart_mod.r_files(table, chart)
+    if not made:
         return f'R code: {name}', [{'type': 'text', 'html': intro + f'<p>{escape(chart_mod.NOTHING)}</p>'}]
+    data = chart_mod.frame(table)
     try:
-        output = rplot.run(script)['output']
+        output = rplot.run(made['script'], made['files'])['output']
     except rplot.RError as err:
         output = str(err)
     printed = (f'<pre>{escape(output, quote=False)}</pre>' if output.strip()
                else '<p>It printed nothing: this chart works nothing out beyond drawing the values.</p>')
+    lines = list(csv.reader(io.StringIO(data['csv'])))
+    frame_table = {'type': 'table', 'title': f'data: {data["file"]}',
+                   'columns': [{'name': n, 'kind': 'text'} for n in lines[0]],
+                   'rows': [{'cells': cells} for cells in lines[1:content_mod.MAX_ROWS + 1]]}
     return f'R code: {name}', [
-        {'type': 'text', 'html': intro},
-        {'type': 'text', 'html': f'<h3>Code</h3><pre><code>{escape(script, quote=False)}</code></pre>'},
+        {'type': 'text', 'html': intro + (
+            '<p><b>To use it in RStudio</b>: <b>Download for R</b> (at the top of this page, or under the chart) '
+            f'gives a ZIP of the table as a CSV file, {escape(data["file"])}, and this code as chart.R. Unzip it, '
+            'open chart.R and run it: it reads the CSV into a data frame, <code>data</code>, and draws the chart. '
+            'Install ggplot2 once first, with <code>install.packages("ggplot2")</code>.</p>')},
+        {'type': 'text', 'html': '<h3>The data frame</h3><p>The table as R reads it: a row per row of the table, its '
+                                 'number in <code>row</code>, and a column per column, named so R can use the '
+                                 'name (<code>data$OD600</code>). Empty cells are NA.</p>'},
+        frame_table,
+        {'type': 'text', 'html': f'<h3>Code</h3><pre><code>{escape(made["script"], quote=False)}</code></pre>'},
         {'type': 'text', 'html': f'<h3>Output</h3>{printed}'},
     ]
+
+
+def r_download(person: Person, note_id: str, chart_id: str) -> Tuple[str, bytes]:
+    """A chart's table as a CSV and its R code as chart.R, zipped, to open in RStudio: (file name, ZIP)."""
+    import zipfile
+    from app import chart as chart_mod
+    note = _visible(person, note_id)
+    found = find_chart(json.loads(note['content'] or '[]'), chart_id)
+    if not found:
+        raise NotFound('No such chart')
+    made = chart_mod.r_files(*found)
+    if not made:
+        raise ValueError('This chart has nothing to plot yet, so there is no R code for it')
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
+        z.writestr('chart.R', made['script'])
+        for name, text in made['files'].items():
+            z.writestr(name, text)
+    table, chart = found
+    name = chart.get('title') or content_mod.cell_text(table.get('title') or '').strip() or 'chart'
+    return f'{chart_mod._slug(name)}-r.zip', out.getvalue()
 
 
 def sync_chart_pages(person: Person, note_id: str) -> None:
@@ -854,6 +907,7 @@ def save(person: Person, note_id: str, title: Optional[str] = None, content: Opt
         blocks = content_mod.keep_minutes(blocks, previous, person.username)
     body = json.dumps(blocks)
     if new_title == row['title'] and body == row['content']:
+        _sync_chart_pages(person, note_id)      # its charts' R code pages as this notebook makes them
         return get(person, note_id)
     with connect() as conn:
         number = _keep_revision(conn, note_id, new_title, body, person.username, 'edited')

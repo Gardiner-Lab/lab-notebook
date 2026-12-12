@@ -821,3 +821,6 @@ span.task-priority { cursor: default; }
 /* Code in text (a chart's R code page): long lines scroll within the box rather than past the page. */
 .text-block pre { overflow-x: auto; max-width: 100%; background: #faf7f2; border: 1px solid #efe9df; border-radius: 6px;
   padding: .6rem .8rem; font-size: .82rem; line-height: 1.45; }
+
+.chart-code-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .4rem 0 .8rem; }
+.chart-code-bar .btn, .chart-tools a.btn { text-decoration: none; }

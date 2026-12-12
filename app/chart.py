@@ -18,7 +18,10 @@ page, which shows the script and what it printed.
 - Bar: one group of bars per row, labelled with what that row has in the x column.
 """
 
+import csv
+import io
 import math
+import re
 from html import escape
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -125,22 +128,92 @@ def _empty(message: str, width: int, height: int) -> str:
 NOTHING = 'Nothing to plot yet: fill in numbers in the columns this chart shows.'
 
 
+def _r_names(columns: list) -> List[str]:
+    """
+    The table's columns as an R data frame's names: letters, digits and _, starting with a letter
+    ("OD600", "Time_h", "Per_reaction"), the column's letter when its name gives none, each once,
+    and never "row", which is the table's row number.
+    """
+    out: List[str] = []
+    for c, col in enumerate(columns):
+        name = re.sub(r'[^A-Za-z0-9]+', '_', content.cell_text((col or {}).get('name')) or '').strip('_')
+        name = name if name and name[0].isalpha() else (f'{sheet.col_name(c)}_{name}' if name else sheet.col_name(c))
+        base, k = name[:40], 2
+        while name.lower() in {n.lower() for n in out} | {'row'}:
+            name, k = f'{base}_{k}', k + 1
+        out.append(name)
+    return out
+
+
+def _slug(text: str) -> str:
+    return re.sub(r'[^a-z0-9]+', '-', text.lower()).strip('-')[:40] or 'table'
+
+
+def frame(table: dict) -> dict:
+    """
+    The table as R takes it: a CSV with a row per row of the table (its number in `row`), each column's
+    values as the page works them out (a formula's answers, a scaled column's amounts), a cell with
+    nothing in it, or still to fill in, empty (NA in R), a tick-off column TRUE or FALSE.
+    {file, csv, names (by column), numeric (by column: every value in it a number)}.
+    """
+    columns = table.get('columns') or []
+    names = _r_names(columns)
+    numeric = [True] * len(columns)
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator='\n')
+    writer.writerow(['row'] + names)
+    for r, line in enumerate(sheet.compute(table)):
+        cells = []
+        for c, col in enumerate(columns):
+            cell = line[c] if c < len(line) else {}
+            if (col or {}).get('kind') == 'check':
+                cells.append('TRUE' if cell.get('value') else 'FALSE')
+                numeric[c] = False
+                continue
+            v = _value(cell)
+            if v is None:
+                cells.append('')
+            elif _is_number(v):
+                cells.append(rplot.r_number(float(v)))
+            else:
+                cells.append(_label(v))
+                numeric[c] = False
+        if any(v not in ('', 'FALSE') for v in cells):
+            writer.writerow([r + 1] + cells)
+    title = content.cell_text(table.get('title') or '').strip()
+    return {'file': f'{_slug(title)}.csv', 'csv': out.getvalue(), 'names': names, 'numeric': numeric, 'title': title}
+
+
 def code(table: dict, chart: dict) -> Tuple[Optional[str], int]:
     """The chart's R script and how many values it plots (no script when there is nothing to plot yet)."""
+    made = r_files(table, chart)
+    return (made['script'], made['points']) if made else (None, 0)
+
+
+def r_files(table: dict, chart: dict) -> Optional[dict]:
+    """What R gets for a chart: {script, files: {its CSV's name: the CSV}, points}; None with nothing to plot yet."""
     data = series(table, chart)
     points = sum(len(s['points']) for s in data['series'])
     if not points:
-        return None, 0
+        return None
     colours = [colour_of(chart, k) for k in range(len(data['series']))]
-    return rplot.script(data, chart, colours, content.cell_text(table.get('title') or '').strip()), points
+    table_frame = frame(table)
+    return {'script': rplot.script(data, chart, colours, table_frame), 'points': points,
+            'files': {table_frame['file']: table_frame['csv']}}
+
+
+def run(table: dict, chart: dict) -> Optional[dict]:
+    """The chart worked out and drawn by R: {svg, output}; None with nothing to plot yet."""
+    made = r_files(table, chart)
+    return rplot.run(made['script'], made['files']) if made else None
 
 
 def svg(table: dict, chart: dict) -> Tuple[str, int]:
     """The chart as SVG, drawn by R, and how many values it plots."""
-    script, points = code(table, chart)
-    if not script:
+    made = r_files(table, chart)
+    if not made:
         return _empty(NOTHING, WIDTH, 90), 0
-    return rplot.run(script)['svg'], points
+    return rplot.run(made['script'], made['files'])['svg'], made['points']
 
 
 def draw(table: Any, chart: Any) -> Dict[str, Any]:
