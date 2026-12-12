@@ -231,23 +231,40 @@
 
     <section id="charts">
         <h2>Charts</h2>
-        <p><b>📈 Chart</b>, under a table, draws a chart from its columns: a growth curve, a set of
+        <p><b><img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/chart.svg" alt=""> Chart</b>, under a table, draws a chart from its columns: a growth curve, a set of
            measurements, a comparison of lines. A table can have up to four.</p>
         <ol class="steps">
             <li>Choose the kind: a <b>line</b>, <b>points</b> (scatter) or <b>bars</b>.</li>
             <li>Choose the column <b>along the bottom</b>. Numbers there make a scale; words, such as sample
                 names or genotypes, are placed in the table's order.</li>
             <li>Tick the columns to <b>plot</b>: number, formula, scaled or fill-in columns, up to eight. Each
-                gets its own colour and marker.</li>
+                gets its own colour and marker. Click a column's colour to choose another; <b><img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/refresh.svg" alt="Back"></b> puts the usual one
+                back.</li>
+            <li>Choose its <b>colours</b>: the usual ones, or a set from ColorBrewer. <b>Distinct</b> sets (Dark2,
+                Set1, Set2, Paired) are for things of different kinds; <b>light to dark</b> ones (Blues, YlGnBu...)
+                for things in an order, such as doses or time points; <b>either side of a middle</b> ones (RdBu,
+                PuOr, BrBG) for things either side of a control. A set gives way to colours you then choose
+                column by column.</li>
+            <li>Make <b>colour sets of your own</b> under <b>Yours: <img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/add.svg" alt=""> New set</b>. It starts with the chart's
+                colours; change them, add or take out colours (2 to 8, taken in turn), name it and <b>Keep set</b>.
+                Under a set of yours, <img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/pencil.svg" alt="Change"> changes it and <img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/trash.svg" alt="Remove"> removes it. A chart given a set keeps
+                a copy of its colours, so everyone sees it the same, and changing or removing the set later leaves
+                the chart as it is.</li>
+            <li><b>Share a set with your lab</b>: tick <b>Share with my lab</b> as you make it, or
+                click <img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/people.svg" alt="Share"> under it (<img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/person.svg" alt="Stop sharing"> makes it yours alone again). Everyone in a lab with you then finds it under
+                <b>Shared in your lab</b>, with your name on it, to use on their charts; only you can change or
+                remove it. A lab's house colours for posters and papers can live here.</li>
             <li>Give it a title and axis names if you like; otherwise the axes are named after the columns.</li>
         </ol>
         <p>The chart is drawn from the table and changes with it. A scaled column plots its amounts for the
            reactions set, and cells still to be filled in are left out. Move or remove a column and the chart
-           follows. Hover a chart for <b>Change…</b> and <b>✕</b> (the table stays).</p>
-        <p><b>⤓ PNG</b>, under a chart, saves it as a picture for slides and e-mail; <b>⤓ SVG</b> saves it as a
+           follows. Under a chart, <b><img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/pencil.svg" alt=""> Change…</b> changes it and <img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/trash.svg" alt="Remove"> removes it (the table stays).</p>
+        <p><b><img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/save.svg" alt=""> PNG</b>, under a chart, saves it as a picture for slides and e-mail; <b><img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/save.svg" alt=""> SVG</b> saves it as a
            drawing that stays sharp at any size and can be changed in Inkscape or Illustrator, for papers and
            posters. Anyone who can see the page can save its charts. Exported pages have each table's charts
            under it.</p>
+        <p class="hint">The colour sets are Cynthia A. Brewer's ColorBrewer schemes (colorbrewer2.org), used under
+           the Apache License 2.0.</p>
     </section>
 
     <section id="steps">

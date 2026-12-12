@@ -20,19 +20,30 @@ import math
 from html import escape
 from typing import Any, Dict, List, Optional, Tuple
 
-from app import content, sheet
+from app import content, palettes, sheet
 
 WIDTH, HEIGHT = 640, 360
 FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
 # The suite's colours, in an order that people with the common colour-blindnesses can tell
 # apart (blue, orange, green, plum...); each series also has its own marker.
-PALETTE = ['#3d6a96', '#d17a00', '#2b8040', '#7a4a8f', '#2a7480', '#b42318', '#8b5a2b', '#6f665c']
+PALETTE = palettes.TRELLIS
 MARKERS = ['circle', 'square', 'triangle', 'diamond']
 INK, MUTED, GRID, AXIS = '#2b2620', '#6f665c', '#efe9df', '#b5ab9d'
 
 
 def _index(letter: str) -> int:
     return sheet.col_index(letter)
+
+
+def colour_of(chart: dict, k: int) -> str:
+    """The colour of a chart's k-th plotted column: the one chosen for it, else its colour set's for its place."""
+    ys = chart.get('y') or []
+    chosen = (chart.get('colors') or {}).get(ys[k]) if k < len(ys) else None
+    if chosen:
+        return chosen
+    if chart.get('scheme'):
+        return chart['scheme'][k % len(chart['scheme'])]
+    return palettes.colours(chart.get('palette') or palettes.DEFAULT, max(len(ys), k + 1))[k]
 
 
 def _value(cell: dict) -> Any:
@@ -206,7 +217,7 @@ def svg(table: dict, chart: dict, width: int = WIDTH, height: int = HEIGHT) -> T
         # The legend, in a row above the plot.
         x, y = left, top - 12
         for k, s in enumerate(data['series']):
-            colour, shape = PALETTE[k % len(PALETTE)], MARKERS[k % len(MARKERS)]
+            colour, shape = colour_of(chart, k), MARKERS[k % len(MARKERS)]
             label = _short(s['name'], 28)
             if kind == 'bar':
                 out.append(f'<rect x="{x:.1f}" y="{y - 5:.1f}" width="10" height="10" fill="{colour}"/>')
@@ -253,7 +264,7 @@ def svg(table: dict, chart: dict, width: int = WIDTH, height: int = HEIGHT) -> T
 
     xname_tip = data['x']['name']
     for k, s in enumerate(data['series']):
-        colour, shape = PALETTE[k % len(PALETTE)], MARKERS[k % len(MARKERS)]
+        colour, shape = colour_of(chart, k), MARKERS[k % len(MARKERS)]
 
         def tip(p) -> str:
             at = sheet.show(p[0]) if numeric else cats[int(p[0])]

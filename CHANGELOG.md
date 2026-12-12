@@ -5,12 +5,29 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
-- **Charts of a table.** 📈 Chart, under a table, draws a line, scatter or bar chart from its columns, up
+- **The chart tools use the suite's icons.** Downloads, changing, removing, sharing and colour sets show
+  Trellis Tools' own drawn icons, with a new chart icon, rather than emoji and typed symbols.
+- **Charts of a table.** Chart, under a table, draws a line, scatter or bar chart from its columns, up
   to four a table and eight columns a chart. It is drawn from the table and changes with it: scaled columns
   plot their amounts for the reactions set, cells still to fill in are left out, and moving or removing a
   column takes the chart with it. Ctrl+Z undoes a chart's changes as it does the table's.
-- **A table's charts can be exported.** Under each chart, ⤓ PNG saves it as a picture (twice its size on
-  screen, for slides and e-mail) and ⤓ SVG as a drawing that stays sharp at any size (for papers and posters),
+- **A chart's colours can be changed.** In Chart (or Change…), each plotted column has a colour to click
+  and choose another; the refresh button puts the usual one back. A colour stays with its column when columns move, and shows
+  in the PNG, SVG, PDF and Word exports too.
+- **Colour sets for charts, from ColorBrewer.** The chart editor offers the usual colours and ColorBrewer's
+  sets: distinct ones (Dark2, Set1, Set2, Paired) for things of different kinds, light-to-dark ones (Blues,
+  Greens, Reds, Purples, YlGnBu, YlOrRd) for things in an order, and diverging ones (RdBu, PuOr, BrBG) for
+  things either side of a control. Ordered sets spread their shades over the columns plotted, leaving out
+  those too pale to see on white. Choosing a set clears colours chosen column by column.
+- **Colour sets of your own.** In the chart editor, Yours › New set makes a set of 2 to 8 colours,
+  starting from the chart's, to name and keep for other charts; the pencil changes one and the bin removes it. A person
+  keeps up to 24. A chart given one keeps a copy of its colours, so it looks the same to everyone and in
+  exports, and stays as it is if the set changes later.
+- **Colour sets shared within a lab.** A set of your own can be shared with your lab (Share with my lab
+  as you make it, or the people button under it later). Everyone in a lab with you finds it under "Shared in your
+  lab", with your name on it; only you can change or remove it. Someone in no lab is not offered sharing.
+- **A table's charts can be exported.** Under each chart, PNG saves it as a picture (twice its size on
+  screen, for slides and e-mail) and SVG as a drawing that stays sharp at any size (for papers and posters),
   for anyone who can see the page. A page exported as a PDF or a Word document has each table's charts under it.
 
 ## [0.44.0] - 2026-12-11

@@ -28,6 +28,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import nh3
 
+from app import palettes
+
 TEXT_TAGS = {'p', 'br', 'b', 'strong', 'i', 'em', 'u', 's', 'sub', 'sup', 'h1', 'h2', 'h3',
              'ul', 'ol', 'li', 'a', 'code', 'pre', 'blockquote', 'span', 'mark', 'hr', 'img'}
 # A picture or file is named by its attachment, never by an address: the page
@@ -54,6 +56,7 @@ CHART_KINDS = ('line', 'scatter', 'bar')
 MAX_CHARTS = 4
 MAX_SERIES = 8
 _COLUMN_LETTERS = re.compile(r'[A-Z]{1,2}')
+_COLOUR = re.compile(r'#[0-9a-f]{6}')
 _ATTACHMENT_ID = re.compile(r'^[0-9a-f]{12,48}$')
 
 # Links to other notes, to plasmids, to the seed bank's lines, lots and plants, and to
@@ -389,7 +392,7 @@ def _column_letter(value: Any, count: int) -> Optional[str]:
 
 def clean_charts(charts: Any, count: int) -> List[dict]:
     """
-    A table's charts as they are kept: each {id, kind, x, y, title, xLabel, yLabel}, its columns
+    A table's charts as they are kept: each {id, kind, x, y, title, xLabel, yLabel, colors?, palette? or scheme?}, its columns
     named by letter (so moving a column rewrites them as it does formulas). A chart left with
     nothing to plot is dropped.
     """
@@ -408,10 +411,31 @@ def clean_charts(charts: Any, count: int) -> List[dict]:
         if not x or not ys:
             continue
         cid = _text(chart.get('id'), 40)
-        out.append({'id': cid if re.fullmatch(r'[A-Za-z0-9_-]{1,40}', cid) else new_id(),
-                    'kind': chart.get('kind') if chart.get('kind') in CHART_KINDS else 'line',
-                    'x': x, 'y': ys, 'title': _text(chart.get('title'), 120),
-                    'xLabel': _text(chart.get('xLabel'), 80), 'yLabel': _text(chart.get('yLabel'), 80)})
+        kept = {'id': cid if re.fullmatch(r'[A-Za-z0-9_-]{1,40}', cid) else new_id(),
+                'kind': chart.get('kind') if chart.get('kind') in CHART_KINDS else 'line',
+                'x': x, 'y': ys, 'title': _text(chart.get('title'), 120),
+                'xLabel': _text(chart.get('xLabel'), 80), 'yLabel': _text(chart.get('yLabel'), 80)}
+        # Colours chosen for plotted columns, by letter; a column without one takes the palette's.
+        given = chart.get('colors') if isinstance(chart.get('colors'), dict) else {}
+        colors = {}
+        for letter in ys:
+            colour = str(given.get(letter) or '').strip().lower()
+            if _COLOUR.fullmatch(colour):
+                colors[letter] = colour
+        if colors:
+            kept['colors'] = colors
+        # A colour set for the columns without a colour of their own: a person's own, kept as its colours
+        # ('scheme'), or one of app/palettes.py's by name. The usual one is not kept.
+        try:
+            scheme = palettes.clean_colours(chart.get('scheme'), least=1) if chart.get('scheme') else None
+        except ValueError:
+            scheme = None
+        palette = chart.get('palette')
+        if scheme:
+            kept['scheme'] = scheme
+        elif isinstance(palette, str) and palette in palettes.SCHEMES and palette != palettes.DEFAULT:
+            kept['palette'] = palette
+        out.append(kept)
     return out
 
 

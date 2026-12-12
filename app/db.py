@@ -109,6 +109,18 @@ CREATE TABLE IF NOT EXISTS favorites (
     PRIMARY KEY (username, note_id)
 );
 
+-- Each person's own colour sets for charts (app/palettes.py), offered beside ColorBrewer's; a shared
+-- one is offered to everyone in a lab with them too.
+CREATE TABLE IF NOT EXISTS chart_palettes (
+    id TEXT PRIMARY KEY,
+    username TEXT NOT NULL,
+    name TEXT NOT NULL,
+    colors TEXT NOT NULL,
+    shared INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (username, name)
+);
+
 -- What each note links to, kept from its content: other notes and plasmids.
 CREATE TABLE IF NOT EXISTS links (
     note_id TEXT NOT NULL,
@@ -387,7 +399,8 @@ def initialize(db_path: Optional[str] = None) -> None:
         conn.execute('PRAGMA journal_mode = DELETE')
         conn.executescript(SCHEMA)
         for table, added in (('notes', _ADDED_COLUMNS), ('attachments', _ADDED_ATTACHMENT_COLUMNS),
-                             ('todo_pending', _ADDED_TODO_PENDING_COLUMNS)):
+                             ('todo_pending', _ADDED_TODO_PENDING_COLUMNS),
+                             ('chart_palettes', (('shared', 'INTEGER NOT NULL DEFAULT 0'),))):
             columns = {r['name'] for r in conn.execute(f'PRAGMA table_info({table})')}
             for name, decl in added:
                 if name not in columns:

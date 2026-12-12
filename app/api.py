@@ -8,7 +8,7 @@ from urllib.parse import quote
 
 from flask import Blueprint, Response, jsonify, request, send_file
 
-from app import attachments, chart, elab, exporting, importing, meetings, notes, people, projects, sources, todos, viewer
+from app import attachments, chart, content, elab, exporting, importing, meetings, notes, palettes, people, projects, sources, todos, viewer
 
 api = Blueprint('api', __name__)
 
@@ -360,6 +360,48 @@ def elab_protocols(person):
 def elab_import(person):
     """The chosen eLab protocols into the lab's library; one imported before is brought up to date in place."""
     return jsonify(elab.run(person, _body().get('ids') or [])), 201
+
+
+@api.get('/chart/palettes')
+@signed_in
+def chart_palettes(person):
+    """
+    The colour sets a chart can take, for the chart editor: {sets: the suite's and ColorBrewer's, with their
+    colours for 1 to 8 plotted columns; mine: the person's own, [{id, name, colors, shared}]; lab: those
+    others in their lab have shared, [{id, name, colors, owner, by}]; in_lab: whether they have a lab to share with}.
+    """
+    return jsonify({'sets': palettes.table(content.MAX_SERIES), 'mine': palettes.mine(person), 'lab': palettes.lab(person),
+                    'in_lab': bool(person.lab_ids)})
+
+
+@api.post('/chart/palettes')
+@signed_in
+def save_chart_palette(person):
+    """Keep a colour set of one's own, {name, colors, shared?}; under the name of one already kept, it replaces that."""
+    body = _body()
+    kept = palettes.save(person, body.get('name'), body.get('colors'), shared=_shared(body))
+    return jsonify({'set': kept, 'mine': palettes.mine(person)}), 201
+
+
+def _shared(body: dict):
+    """Whether a colour set is to be shared with the lab: true, false, or None when the request does not say."""
+    return bool(body['shared']) if isinstance(body.get('shared'), bool) else None
+
+
+@api.put('/chart/palettes/<set_id>')
+@signed_in
+def change_chart_palette(person, set_id):
+    """Change a colour set of one's own: {name, colors, shared?}, shared to share it with one's lab or stop."""
+    body = _body()
+    return jsonify({'set': palettes.save(person, body.get('name'), body.get('colors'), set_id, shared=_shared(body)),
+                    'mine': palettes.mine(person)})
+
+
+@api.delete('/chart/palettes/<set_id>')
+@signed_in
+def remove_chart_palette(person, set_id):
+    palettes.remove(person, set_id)
+    return jsonify({'mine': palettes.mine(person)})
 
 
 @api.post('/chart')

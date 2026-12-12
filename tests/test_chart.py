@@ -166,3 +166,142 @@ def test_a_chart_becomes_a_png_for_word_at_twice_its_size():
     image = Image.open(io.BytesIO(data))
     assert image.format == 'PNG'
     assert image.size == (chart.WIDTH * 2, chart.HEIGHT * 2)
+
+
+# --- colours chosen for a chart's columns -------------------------------------------------------
+
+def test_a_charts_colours_are_kept_by_column_letter_and_only_good_ones():
+    kept = content.clean_charts([{'id': 'c1', 'kind': 'line', 'x': 'A', 'y': ['B', 'C'],
+                                  'colors': {'B': '#AA0000', 'C': 'red', 'D': '#00aa00', 'A': '#0000aa'}}], 4)
+    assert kept[0]['colors'] == {'B': '#aa0000'}     # lower case; a name, an unplotted or the x column dropped
+    plain = content.clean_charts([{'id': 'c1', 'x': 'A', 'y': ['B'], 'colors': {'B': '#zzzzzz'}}], 2)
+    assert 'colors' not in plain[0]
+
+
+def test_a_chosen_colour_draws_its_column_and_the_others_keep_the_palette():
+    table = _table([('Day', 'number'), ('WT', 'number'), ('Mutant', 'number')], [[0, 1, 2], [1, 2, 3]])
+    picture = chart.svg(table, _chart(y=('B', 'C'), colors={'C': '#123456'}))[0]
+    assert '#123456' in picture                     # the mutant's line and markers
+    assert chart.PALETTE[0] in picture               # wild type as ever
+    assert chart.PALETTE[1] not in picture           # the colour the mutant would have had
+    bars = chart.svg(table, _chart(kind='bar', y=('B',), colors={'B': '#654321'}))[0]
+    assert 'fill="#654321"' in bars
+
+
+# --- colour sets (app/palettes.py) ----------------------------------------------------------------
+
+def test_every_set_gives_as_many_colours_as_columns_and_good_ones():
+    import re as _re
+    from app import palettes
+    for name in palettes.SCHEMES:
+        for n in range(1, content.MAX_SERIES + 1):
+            got = palettes.colours(name, n)
+            assert len(got) == n and all(_re.fullmatch(r'#[0-9a-f]{6}', c) for c in got), (name, n)
+
+
+def test_a_sequential_set_runs_light_to_dark_without_its_palest_and_a_diverging_one_skips_its_middle():
+    from app import palettes
+    blues = palettes.SCHEMES['Blues']['colors']
+    got = palettes.colours('Blues', 3)
+    assert got[0] == blues[3] and got[-1] == blues[-1]          # the three palest left out
+    assert len(set(palettes.colours('Blues', 6))) == 6
+    rdbu = palettes.SCHEMES['RdBu']['colors']
+    two = palettes.colours('RdBu', 2)
+    assert two == [rdbu[0], rdbu[-1]]
+    assert not set(palettes.colours('RdBu', 8)) & {rdbu[4], rdbu[5], rdbu[6]}
+
+
+def test_a_charts_set_is_kept_if_known_and_colours_its_columns_under_any_chosen_one():
+    kept = content.clean_charts([{'id': 'c1', 'x': 'A', 'y': ['B'], 'palette': 'Dark2'}], 2)
+    assert kept[0]['palette'] == 'Dark2'
+    for odd in ('trellis', 'Rainbow', 5):
+        assert 'palette' not in content.clean_charts([{'id': 'c1', 'x': 'A', 'y': ['B'], 'palette': odd}], 2)[0]
+    table = _table([('Day', 'number'), ('WT', 'number'), ('Mutant', 'number')], [[0, 1, 2], [1, 2, 3]])
+    picture = chart.svg(table, _chart(y=('B', 'C'), palette='Dark2', colors={'C': '#123456'}))[0]
+    assert '#1b9e77' in picture and '#123456' in picture        # Dark2's first; the mutant's own colour
+    assert '#d95f02' not in picture and chart.PALETTE[0] not in picture
+
+
+def test_the_editor_gets_the_sets_in_order_the_usual_one_first():
+    from app import palettes
+    sets = palettes.table(content.MAX_SERIES)
+    assert [s['name'] for s in sets][:2] == ['trellis', 'Dark2']
+    assert sets[0]['colours'][2] == palettes.TRELLIS[:2]
+
+
+# --- a person's own colour sets ---------------------------------------------------------------------
+
+def test_a_person_keeps_changes_and_removes_colour_sets_of_their_own(world):
+    import pytest
+    from app import palettes, people
+    ana, ben = people.Person(username='ana'), people.Person(username='ben')
+    kept = palettes.save(ana, '  Lab   posters ', ['#AA0000', '#00aa00', '#0000aa'])
+    assert kept['name'] == 'Lab posters' and kept['colors'] == ['#aa0000', '#00aa00', '#0000aa']
+    assert palettes.mine(ben) == []                                   # one's own, not the lab's
+    again = palettes.save(ana, 'Lab posters', ['#111111', '#222222'])  # the same name replaces it
+    assert again['id'] == kept['id'] and [s['colors'] for s in palettes.mine(ana)] == [['#111111', '#222222']]
+    other = palettes.save(ana, 'Talks', ['#333333', '#444444'])
+    palettes.save(ana, 'Lab posters', ['#555555', '#666666'], other['id'])   # renamed over the first: one left
+    assert [(s['name'], s['colors']) for s in palettes.mine(ana)] == [('Lab posters', ['#555555', '#666666'])]
+    for bad in (['#111111'], ['red', '#222222'], ['#111111'] * 9):
+        with pytest.raises(ValueError):
+            palettes.save(ana, 'Bad', bad)
+    with pytest.raises(ValueError):
+        palettes.save(ana, '  ', ['#111111', '#222222'])
+    with pytest.raises(LookupError):
+        palettes.remove(ben, other['id'])                              # not ben's to remove
+    palettes.remove(ana, other['id'])
+    assert palettes.mine(ana) == []
+
+
+def test_a_chart_given_ones_own_set_keeps_its_colours_in_turn():
+    kept = content.clean_charts([{'id': 'c1', 'x': 'A', 'y': ['B', 'C', 'D'], 'palette': 'Dark2',
+                                  'scheme': ['#AA0000', '#00aa00']}], 4)[0]
+    assert kept['scheme'] == ['#aa0000', '#00aa00'] and 'palette' not in kept
+    assert 'scheme' not in content.clean_charts([{'id': 'c1', 'x': 'A', 'y': ['B'], 'scheme': ['nope']}], 2)[0]
+    table = _table([('Day', 'number'), ('a', 'number'), ('b', 'number'), ('c', 'number')], [[0, 1, 2, 3]])
+    shown = [chart.colour_of(kept, k) for k in range(3)]
+    assert shown == ['#aa0000', '#00aa00', '#aa0000']                  # taken in turn
+    assert '#00aa00' in chart.svg(table, kept)[0]
+
+
+def test_the_editor_asks_for_the_sets_and_keeps_ones_own_through_the_api(as_user):
+    ana = as_user('ana')
+    got = ana.get('/notebook/api/chart/palettes').get_json()
+    assert got['sets'][0]['name'] == 'trellis' and got['mine'] == []
+    made = ana.post('/notebook/api/chart/palettes', json={'name': 'Mine', 'colors': ['#123456', '#654321']})
+    assert made.status_code == 201
+    set_id = made.get_json()['set']['id']
+    assert ana.post('/notebook/api/chart/palettes', json={'name': 'Bad', 'colors': ['#123456']}).status_code == 400
+    assert as_user('ben').delete(f'/notebook/api/chart/palettes/{set_id}').status_code == 404
+    assert ana.delete(f'/notebook/api/chart/palettes/{set_id}').get_json()['mine'] == []
+
+
+def test_a_set_shared_with_the_lab_is_offered_to_those_in_it_and_changed_only_by_its_owner(as_user):
+    ana, ben, zoe = as_user('ana'), as_user('ben'), as_user('zoe')
+    made = ana.post('/notebook/api/chart/palettes', json={'name': 'Lab posters', 'colors': ['#123456', '#654321'], 'shared': True})
+    set_id = made.get_json()['set']['id']
+    assert made.get_json()['set']['shared'] is True
+    ana.post('/notebook/api/chart/palettes', json={'name': 'Private', 'colors': ['#111111', '#222222']})
+    seen = ben.get('/notebook/api/chart/palettes').get_json()
+    assert [(s['name'], s['owner']) for s in seen['lab']] == [('Lab posters', 'ana')]   # not ana's private one
+    assert seen['mine'] == []
+    assert zoe.get('/notebook/api/chart/palettes').get_json()['lab'] == []              # another lab
+    assert ana.get('/notebook/api/chart/palettes').get_json()['lab'] == []              # not offered back to ana
+    # Only ana changes or removes it.
+    assert ben.put(f'/notebook/api/chart/palettes/{set_id}', json={'name': 'Mine now', 'colors': ['#000000', '#ffffff']}).status_code == 404
+    assert ben.delete(f'/notebook/api/chart/palettes/{set_id}').status_code == 404
+    # Changing it without saying keeps it shared; ana can stop sharing it.
+    ana.put(f'/notebook/api/chart/palettes/{set_id}', json={'name': 'Lab posters', 'colors': ['#123456', '#abcdef']})
+    assert ben.get('/notebook/api/chart/palettes').get_json()['lab'][0]['colors'] == ['#123456', '#abcdef']
+    ana.put(f'/notebook/api/chart/palettes/{set_id}', json={'name': 'Lab posters', 'colors': ['#123456', '#abcdef'], 'shared': False})
+    assert ben.get('/notebook/api/chart/palettes').get_json()['lab'] == []
+
+
+def test_someone_in_no_lab_cannot_share_a_set(world):
+    import pytest
+    from app import palettes, people
+    loner = people.Person(username='loner')
+    with pytest.raises(ValueError):
+        palettes.save(loner, 'Mine', ['#111111', '#222222'], shared=True)
+    assert palettes.save(loner, 'Mine', ['#111111', '#222222'])['shared'] is False

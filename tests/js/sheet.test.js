@@ -139,3 +139,15 @@ assert.strictEqual(Sheet.colName(27), 'AB');
 }
 
 console.log('sheet.js: all checks passed');
+
+// A chart's chosen colours go with their columns: moved, and dropped when the column is taken out.
+{
+  const t = { columns: [{ name: 'x' }, { name: 'a' }, { name: 'b' }], rows: [{ cells: [1, 2, 3] }],
+    charts: [{ id: 'c1', kind: 'line', x: 'A', y: ['B', 'C'], colors: { B: '#111111', C: '#222222' } }] };
+  Sheet.moveColumn(t, 1, 2);                              // a and b swap: B is now C
+  assert.deepStrictEqual(t.charts[0].colors, { C: '#111111', B: '#222222' });
+  Sheet.removeColumn(t, 2);                               // a goes, its colour with it
+  assert.deepStrictEqual(t.charts[0].colors, { B: '#222222' });
+  Sheet.removeColumn(t, 1);                               // nothing left to plot
+  assert.strictEqual(t.charts, undefined);
+}

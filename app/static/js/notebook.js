@@ -217,6 +217,9 @@ function localTime(stamp) {
 }
 
 const newId = () => Math.random().toString(16).slice(2, 14);
+// The colour sets charts can take (app/palettes.py): {sets, mine}, the person's own sets among them, so
+// asked for each time a chart is set up.
+const chartPalettes = () => api('GET', '/chart/palettes');
 const attachmentUrl = (id, download = false) => url(`/api/attachments/${encodeURIComponent(id)}${download ? '?download' : ''}`);
 // Opened in the browser where it can be: an office file as a PDF, a text file as text; anything else as before.
 const viewUrl = (id) => url(`/api/attachments/${encodeURIComponent(id)}?view`);
@@ -2543,7 +2546,18 @@ const Blocks = {
       chartsDrawn = true;
     };
     const PLOTTED = ['number', 'scaled', 'formula', 'fill'];
-    const editChart = (chart = null) => {
+    const editChart = async (chart = null) => {
+      let sets;
+      let mine;
+      let labSets;
+      let inLab;
+      try {
+        const got = await chartPalettes();
+        sets = Object.fromEntries(got.sets.map((set) => [set.name, set]));
+        mine = got.mine;
+        labSets = got.lab || [];
+        inLab = !!got.in_lab;               // someone in no lab has nobody to share a set with
+      } catch (err) { toast(`Cannot open the chart: ${err.message}`, 'error'); return; }
       const columns = block.columns.map((col, c) => ({ letter: Sheet.colName(c), kind: col.kind,
         label: `${Sheet.colName(c)} · ${Sheet.plain(col.name || '').trim() || `Column ${Sheet.colName(c)}`}${col.unit ? ` (${col.unit})` : ''}` }));
       const plotted = columns.filter((col) => PLOTTED.includes(col.kind));
@@ -2553,14 +2567,149 @@ const Blocks = {
       }
       const along = columns.filter((col) => col.kind !== 'check');
       const firstX = along.find((col) => col.kind === 'text') || along[0];
-      const state = chart ? { ...chart, y: [...chart.y] }
+      const state = chart ? { ...chart, y: [...chart.y], ...(chart.colors ? { colors: { ...chart.colors } } : {}),
+        ...(chart.scheme ? { scheme: [...chart.scheme] } : {}) }
         : { id: newId(), kind: 'line', x: firstX.letter, y: [plotted.find((col) => col.letter !== firstX.letter)?.letter].filter(Boolean),
           title: block.title || '', xLabel: '', yLabel: '' };
       const yList = el('div', { class: 'chart-y' });
-      const drawY = () => put(yList, plotted.filter((col) => col.letter !== state.x).map((col) => el('label', { class: 'checkbox' },
-        el('input', { type: 'checkbox', checked: state.y.includes(col.letter), onchange: (e) => {
-          state.y = e.target.checked ? [...state.y, col.letter] : state.y.filter((l) => l !== col.letter);
-        } }), ` ${col.label}`)));
+      // Each plotted column has a colour: one chosen here (kept by its letter), else its colour set's for its place.
+      const setOf = (name) => sets[name] || sets.trellis;
+      const setColours = (name, n) => setOf(name).colours[String(Math.min(Math.max(n, 1), 8))];
+      const colourOf = (letter) => {
+        const k = Math.max(state.y.indexOf(letter), 0);
+        return state.colors?.[letter] || (state.scheme ? state.scheme[k % state.scheme.length] : setColours(state.palette, state.y.length)[k])
+          || setColours('trellis', 1)[0];
+      };
+      const sameColours = (a, b) => a.length === b.length && a.every((c, i) => c.toLowerCase() === b[i].toLowerCase());
+      // A set of one's own, being made or changed: {id?, name, colors}, or null.
+      let making = null;
+      const swatches = (list) => el('span', { class: 'chart-preset-swatches' }, list.map((c) => el('span', { style: `background:${c}` })));
+      // The chart keeps a copy of a set's colours: it looks the same to anyone, whoever's set it was.
+      const useColours = (colors) => {
+        state.scheme = [...colors];
+        delete state.palette;
+        delete state.colors;
+        drawY();
+      };
+      const setButton = (set, title, under = null) => {
+        const on = !!state.scheme && sameColours(state.scheme, set.colors);
+        return el('button', { type: 'button', class: `chart-preset${on ? ' is-on' : ''}`, 'aria-pressed': String(on), title,
+          onclick: () => useColours(set.colors) }, swatches(set.colors), el('span', { class: 'chart-preset-name' }, set.name),
+          under ? el('span', { class: 'chart-preset-by' }, under) : null);
+      };
+      const share = async (set, shared) => {
+        try {
+          mine = (await api('PUT', `/chart/palettes/${encodeURIComponent(set.id)}`, { name: set.name, colors: set.colors, shared })).mine;
+          drawPresets();
+          toast(shared ? `${set.name} is shared with your lab.` : `${set.name} is yours alone again.`);
+        } catch (err) { toast(err.message, 'error'); }
+      };
+      const labSet = (set) => setButton(set, `${set.name}, shared by ${set.by}`, set.by);
+      const ownSet = (set) => {
+        return el('span', { class: 'chart-own' },
+          setButton(set, set.shared ? `Your set ${set.name}, shared with your lab` : `Your set ${set.name}`, set.shared ? [glyph('people'), ' lab'] : null),
+          el('span', { class: 'chart-own-tools' },
+            !inLab && !set.shared ? null : el('button', { type: 'button', class: 'icon-btn', 'aria-pressed': String(set.shared),
+              title: set.shared ? `Stop sharing ${set.name}: yours alone again` : `Share ${set.name} with your lab`,
+              'aria-label': set.shared ? `Stop sharing ${set.name}` : `Share ${set.name} with your lab`,
+              onclick: () => share(set, !set.shared) }, glyph(set.shared ? 'person' : 'people')),
+            el('button', { type: 'button', class: 'icon-btn', title: `Change your set ${set.name}`, 'aria-label': `Change your set ${set.name}`,
+              onclick: () => { making = { id: set.id, name: set.name, colors: [...set.colors], shared: set.shared }; drawPresets(); } }, glyph('pencil')),
+            el('button', { type: 'button', class: 'icon-btn', title: `Remove your set ${set.name} (charts given its colours keep them)`,
+              'aria-label': `Remove your set ${set.name}`,
+              onclick: async () => {
+                try { mine = (await api('DELETE', `/chart/palettes/${encodeURIComponent(set.id)}`)).mine; drawPresets(); } catch (err) { toast(err.message, 'error'); }
+              } }, glyph('trash'))));
+      };
+      const builder = () => {
+        const swatchRow = el('div', { class: 'chart-builder-colours' });
+        const drawSwatches = () => put(swatchRow, [
+          ...making.colors.map((c, i) => el('span', { class: 'chart-builder-colour' },
+            el('input', { type: 'color', class: 'chart-colour', value: c, 'aria-label': `Colour ${i + 1}`,
+              oninput: (e) => { making.colors[i] = e.target.value; } }),
+            making.colors.length > 2 ? el('button', { type: 'button', class: 'icon-btn', title: 'Take this colour out', 'aria-label': `Take colour ${i + 1} out`,
+              onclick: () => { making.colors.splice(i, 1); drawSwatches(); } }, glyph('trash')) : null)),
+          making.colors.length < 8 ? el('button', { type: 'button', class: 'btn btn-secondary btn-sm', title: 'Add a colour', 'aria-label': 'Add a colour',
+            onclick: () => { making.colors.push(setColours('trellis', 8)[making.colors.length % 8]); drawSwatches(); } }, glyph('add')) : null]);
+        drawSwatches();
+        const name = el('input', { type: 'text', value: making.name, placeholder: 'Name, e.g. Lab posters', maxlength: 40,
+          'aria-label': 'Name of the colour set', oninput: (e) => { making.name = e.target.value; } });
+        const keep = async () => {
+          if (!making.name.trim()) { toast('Give the colour set a name.', 'error'); name.focus(); return; }
+          try {
+            const body = { name: making.name, colors: making.colors, shared: !!making.shared };
+            const got = making.id ? await api('PUT', `/chart/palettes/${encodeURIComponent(making.id)}`, body)
+              : await api('POST', '/chart/palettes', body);
+            mine = got.mine;
+            making = null;
+            useColours(got.set.colors);                  // and the chart takes it
+          } catch (err) { toast(err.message, 'error'); }
+        };
+        name.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); keep(); } });
+        setTimeout(() => name.focus(), 0);
+        return el('div', { class: 'chart-builder' },
+          el('span', { class: 'hint' }, making.id ? 'Change your colour set: 2 to 8 colours, taken in turn.'
+            : 'A colour set of your own: 2 to 8 colours, taken in turn. It starts with this chart\'s colours.'),
+          swatchRow,
+          inLab || making.shared ? el('label', { class: 'checkbox' }, el('input', { type: 'checkbox', checked: !!making.shared,
+            onchange: (e) => { making.shared = e.target.checked; } }), ' Share with my lab: everyone in it can use it, only you change it') : null,
+          el('div', { class: 'chart-builder-foot' }, name,
+            el('button', { type: 'button', class: 'btn btn-secondary btn-sm', onclick: () => { making = null; drawPresets(); } }, 'Cancel'),
+            el('button', { type: 'button', class: 'btn btn-primary btn-sm', onclick: keep }, making.id ? 'Save set' : 'Keep set')));
+      };
+      const presets = el('div', { class: 'chart-presets' });
+      const GROUPS = [['qualitative', 'Distinct, for things of different kinds'], ['sequential', 'Light to dark, for things in an order'],
+        ['diverging', 'Either side of a middle, for things either side of a control']];
+      const drawPresets = () => put(presets, GROUPS.map(([kind, what]) => el('div', { class: 'chart-preset-group' },
+        el('span', { class: 'hint' }, what),
+        el('div', { class: 'chart-preset-row' }, Object.entries(sets).filter(([, set]) => set.kind === kind).map(([name, set]) => {
+          const on = !state.scheme && (state.palette || 'trellis') === name;
+          return el('button', { type: 'button', class: `chart-preset${on ? ' is-on' : ''}`, 'aria-pressed': String(on),
+            title: name === 'trellis' ? 'The suite\'s usual colours' : `ColorBrewer ${set.label}`,
+            onclick: () => {
+              // A set colours every column afresh: colours chosen one by one give way to it.
+              if (name === 'trellis') delete state.palette; else state.palette = name;
+              delete state.colors;
+              delete state.scheme;
+              drawY();
+            } },
+          swatches(setColours(name, Math.max(state.y.length, kind === 'qualitative' ? 4 : 5))),
+          el('span', { class: 'chart-preset-name' }, set.label));
+        }))))
+        .concat(el('div', { class: 'chart-preset-group' },
+          el('span', { class: 'hint' }, 'Yours'),
+          el('div', { class: 'chart-preset-row' }, mine.map(ownSet),
+            !making && mine.length < 24 ? el('button', { type: 'button', class: 'chart-preset chart-preset-new',
+              title: 'Make a colour set of your own, starting from this chart\'s colours',
+              onclick: () => {
+                const now = state.y.map(colourOf);
+                making = { name: '', shared: false, colors: now.length >= 2 ? now : [...now, ...setColours('trellis', 2)].slice(0, 2) };
+                drawPresets();
+              } }, glyph('add'), ' New set') : null),
+          making ? builder() : null))
+        .concat(labSets.length ? el('div', { class: 'chart-preset-group' },
+          el('span', { class: 'hint' }, 'Shared in your lab'),
+          el('div', { class: 'chart-preset-row' }, labSets.map(labSet))) : []));
+      const drawY = () => { drawPresets(); put(yList, plotted.filter((col) => col.letter !== state.x).map((col) => {
+        const on = state.y.includes(col.letter);
+        return el('div', { class: 'chart-y-row' },
+          el('label', { class: 'checkbox' },
+            el('input', { type: 'checkbox', checked: on, onchange: (e) => {
+              state.y = e.target.checked ? [...state.y, col.letter] : state.y.filter((l) => l !== col.letter);
+              drawY();
+            } }), ` ${col.label}`),
+          on ? el('input', { type: 'color', class: 'chart-colour', value: colourOf(col.letter),
+            title: `The colour of ${col.label}`, 'aria-label': `Colour of ${col.label}`,
+            oninput: (e) => { state.colors = { ...(state.colors || {}), [col.letter]: e.target.value }; },
+            onchange: drawY }) : null,                // the colour picked: offer ↺ back to the set's
+          on && state.colors?.[col.letter] ? el('button', { type: 'button', class: 'icon-btn', title: 'Back to the colour set\'s colour',
+            'aria-label': `Back to the colour set's colour for ${col.label}`,
+            onclick: () => {
+              delete state.colors[col.letter];
+              if (!Object.keys(state.colors).length) delete state.colors;
+              drawY();
+            } }, glyph('refresh')) : null);
+      })); };
       const field = (label, input, hint = null) => el('label', { class: 'chart-field' }, el('span', {}, label), input,
         hint ? el('span', { class: 'hint' }, hint) : null);
       const text = (key, placeholder) => el('input', { type: 'text', value: state[key] || '', placeholder,
@@ -2580,6 +2729,7 @@ const Blocks = {
             } }, along.map((col) => el('option', { value: col.letter, selected: state.x === col.letter }, col.label))),
             'Numbers make a scale; words (sample names) are placed in the table\'s order.'),
             el('div', { class: 'chart-field' }, el('span', {}, 'Plot'), yList),
+            el('div', { class: 'chart-field' }, el('span', {}, 'Colours'), presets),
             field('Title', text('title', 'None')),
             field('Bottom axis', text('xLabel', 'The column\'s name')),
             field('Side axis', text('yLabel', 'The column\'s name')),
@@ -2589,6 +2739,10 @@ const Blocks = {
           label: chart ? 'Save' : 'Add chart',
           onClick: () => {
             if (!state.y.length) { toast('Tick at least one column to plot.', 'error'); return false; }
+            if (state.colors) {
+              state.colors = Object.fromEntries(Object.entries(state.colors).filter(([l]) => state.y.includes(l)));
+              if (!Object.keys(state.colors).length) delete state.colors;
+            }
             const charts = block.charts || [];
             const at = chart ? charts.findIndex((x) => x.id === chart.id) : -1;
             if (at >= 0) charts[at] = state; else charts.push(state);
@@ -2633,16 +2787,16 @@ const Blocks = {
         : el('div', { class: 'chart-picture' }, el('span', { class: 'spin' })),
       el('div', { class: 'chart-tools' },
         el('button', { class: 'btn btn-secondary btn-sm', title: 'Download the chart as a picture (PNG), for slides and e-mail',
-          onclick: () => saveChart(chart, 'png') }, '⤓ PNG'),
+          onclick: () => saveChart(chart, 'png') }, glyph('save'), ' PNG'),
         el('button', { class: 'btn btn-secondary btn-sm', title: 'Download the chart as a drawing (SVG) that stays sharp at any size, for papers and posters',
-          onclick: () => saveChart(chart, 'svg') }, '⤓ SVG'),
-        ctx.editable ? el('button', { class: 'btn btn-secondary btn-sm', onclick: () => editChart(chart) }, 'Change…') : null,
-        ctx.editable ? el('button', { class: 'icon-btn faint', title: 'Remove this chart (the table stays)', onclick: () => {
+          onclick: () => saveChart(chart, 'svg') }, glyph('save'), ' SVG'),
+        ctx.editable ? el('button', { class: 'btn btn-secondary btn-sm', onclick: () => editChart(chart) }, glyph('pencil'), ' Change…') : null,
+        ctx.editable ? el('button', { class: 'icon-btn', title: 'Remove this chart (the table stays)', 'aria-label': 'Remove this chart', onclick: () => {
           block.charts = block.charts.filter((x) => x.id !== chart.id);
           if (!block.charts.length) delete block.charts;
           draw();
           changed();
-        } }, '✕') : null))));
+        } }, glyph('trash')) : null))));
 
     // The whole table, to paste into another day or experiment (it comes back as this table, formulas
     // and all, nothing ticked) or into Word or Excel (as the cells it shows).
@@ -2811,7 +2965,7 @@ const Blocks = {
           title: 'Change the columns: their names, kinds, units and formulas',
           onclick: () => { design = !design; block._design = design; draw(); } }, design ? 'Done' : [glyph('gear'), ' Columns']),
         el('button', { class: 'btn btn-secondary btn-sm', title: 'Draw a chart from this table\'s columns',
-          disabled: (block.charts?.length || 0) >= 4, onclick: () => editChart() }, '📈 Chart'),
+          disabled: (block.charts?.length || 0) >= 4, onclick: () => editChart() }, glyph('chart'), ' Chart'),
         copyButton,
       );
 

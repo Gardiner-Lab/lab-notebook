@@ -606,8 +606,15 @@
       const now = where(colIndex(letter));
       return now >= 0 ? colName(now) : null;
     };
-    table.charts = table.charts.map((chart) => ({ ...chart, x: moved(chart.x), y: (chart.y || []).map(moved).filter(Boolean) }))
-      .filter((chart) => chart.x && chart.y.length);
+    table.charts = table.charts.map((chart) => {
+      const out = { ...chart, x: moved(chart.x), y: (chart.y || []).map(moved).filter(Boolean) };
+      if (chart.colors) {
+        // A column's chosen colour goes where the column goes, and with it when it is taken out.
+        const colors = Object.fromEntries(Object.entries(chart.colors).map(([l, c]) => [moved(l), c]).filter(([l]) => l && out.y.includes(l)));
+        if (Object.keys(colors).length) out.colors = colors; else delete out.colors;
+      }
+      return out;
+    }).filter((chart) => chart.x && chart.y.length);
     if (!table.charts.length) delete table.charts;
   }
 
