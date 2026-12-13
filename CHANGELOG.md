@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.49.0] - 2026-12-13
 ### Added
 - **Copy any block.** Every block has Copy in its margin, not only tables: text, steps, a protocol or MoClo
   reaction put into the page, a gel photo, a to-do list. Pasted into the text of this or another page it comes back
