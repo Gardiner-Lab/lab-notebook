@@ -484,6 +484,27 @@ def _attach(client, note_id, *files):
     return client.post(f'/api/notes/{note_id}/attachments', data=data, content_type='multipart/form-data')
 
 
+
+def test_a_copied_box_brings_its_photos_to_the_page_it_is_pasted_into(as_user):
+    ana, zoe = as_user('ana'), as_user('zoe')
+    first = _page(ana, _me(ana)['notebook'], 'Gel day')
+    second = _page(ana, _me(ana)['notebook'], 'Write-up')
+    gel, = _attach(ana, first['id'], ('gel.png', PNG)).get_json()['attachments']
+    here, = _attach(ana, second['id'], ('own.png', PNG)).get_json()['attachments']
+    theirs = _page(zoe, _me(zoe)['notebook'], 'Private')
+    secret, = _attach(zoe, theirs['id'], ('secret.png', PNG)).get_json()['attachments']
+
+    r = ana.post(f"/api/notes/{second['id']}/attachments/copy",
+                 json={'ids': [gel['id'], here['id'], secret['id'], 'not-an-id', gel['id']]})
+    assert r.status_code == 200
+    copied = r.get_json()['copied']
+    # Its own copy of the photo from the other page; the one already here stays; one she cannot open is not copied.
+    assert list(copied) == [gel['id']] and copied[gel['id']] != gel['id']
+    assert {a['filename'] for a in r.get_json()['attachments']} == {'own.png', 'gel.png'}
+    assert ana.get(f"/api/attachments/{copied[gel['id']]}").data == PNG
+    # Only onto a page she may change.
+    assert zoe.post(f"/api/notes/{second['id']}/attachments/copy", json={'ids': [gel['id']]}).status_code == 403
+
 def test_photos_and_files_attach_to_notes(as_user):
     ana = as_user('ana')
     page = _page(ana, _me(ana)['notebook'], 'Gel photos')

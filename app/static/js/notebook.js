@@ -741,6 +741,57 @@ const plainClick = (e) => e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shift
 
 const Blocks = {
   /** Draw a list of blocks into `container`; `list` is edited in place. */
+  /** A box's own way of being copied, when it has one (a table copies the cells it shows). */
+  copiers: new WeakMap(),
+
+  /**
+   * Copy a box, whatever it is: pasted into the text of this or another page it comes back as the
+   * same box (new ids, nothing ticked, its photos copied to that page); pasted into Word or an email,
+   * as what it shows.
+   */
+  copy(block) {
+    const own = this.copiers.get(block);
+    if (own) { own(); return; }
+    const shown = this.shownHtml(block);
+    const put = (e) => {
+      e.preventDefault();
+      e.clipboardData.setData('text/plain', this.plainOf(shown));
+      e.clipboardData.setData('text/html', Clip.blockHtml(block, shown));
+    };
+    document.addEventListener('copy', put, { once: true });
+    const ok = document.execCommand('copy');
+    document.removeEventListener('copy', put);
+    toast(ok ? 'Copied. Paste it into the text of this or another page to add it there, or into Word.'
+      : 'Could not copy it: the browser did not allow it.', ok ? 'success' : 'error', ok ? 4000 : 6000);
+  },
+
+  /** What a box shows, as HTML for Word or an email. */
+  shownHtml(block) {
+    const e = (v) => this.escapeHtml(String(v ?? ''));
+    const title = (t) => (t ? `<h3>${e(t)}</h3>` : '');
+    switch (block.type) {
+      case 'text': return block.html || '';
+      case 'steps': return `${title(block.title)}<ol>${(block.items || []).map((i) => `<li>${i.html ?? e(i.text)}</li>`).join('')}</ol>`;
+      case 'tasks': return `${title(block.title)}<ul>${(block.items || []).map((i) => `<li>${i.html || ''}</li>`).join('')}</ul>`;
+      case 'table': {
+        const grid = [(block.columns || []).map((c) => (c.name || '').replace(/<[^>]*>/g, '')),
+          ...(block.rows || []).map((r) => (r.cells || []).map((v) => (typeof v === 'string' ? v.replace(/<[^>]*>/g, '') : (v ? '✓' : ''))))];
+        return `${title(block.title)}${Clip.tableHtml(grid, null, { names: true })}`;
+      }
+      case 'gel': return `${title(block.title || 'Photo')}<ol>${(block.lanes || []).map((l) => `<li>${e(l.label)}${l.note ? ` — ${e(l.note)}` : ''}</li>`).join('')}</ol>`;
+      case 'section': return `${title(block.title)}${(block.blocks || []).map((b) => this.shownHtml(b)).join('')}`;
+      default: return '';
+    }
+  },
+
+  /** HTML as plain text, a line for each paragraph, item or row and a tab between cells. */
+  plainOf(html) {
+    const marked = String(html || '').replace(/<\/(p|h[1-6]|li|tr|div|pre|blockquote)>|<br\s*\/?>/gi, (m) => `${m}\n`)
+      .replace(/<\/t[dh]>/gi, (m) => `${m}\t`);
+    const text = new DOMParser().parseFromString(marked, 'text/html').body.textContent || '';
+    return text.replace(/\t\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  },
+
   renderList(list, container, ctx) {
     put(container, ...list.map((block, i) => this.wrap(block, i, list, container, ctx)));
   },
@@ -779,6 +830,8 @@ const Blocks = {
             });
           },
         }, glyph('add')),
+        el('button', { class: 'icon-btn', title: 'Copy this block, to paste into the text of this or another page (or into Word)',
+          'aria-label': 'Copy this block', onclick: () => this.copy(block) }, glyph('copy')),
         el('button', {
           class: 'icon-btn', title: 'Remove this block',
           onclick: () => {
@@ -1235,6 +1288,13 @@ const Blocks = {
       e.preventDefault();
       // First: Excel copies a picture of the cells too, which is not what is meant.
       // A table copied from a notebook comes back as that table, columns, formulas and all.
+      // A box copied from a notebook (Copy, in the margin) comes back as that box.
+      const box = Clip.copiedBlock(e.clipboardData.getData('text/html'),
+        { block: (v) => this.richFromHtml(v) || '', inline: (v) => this.richFromHtml(v, { inline: true }) || '' });
+      if (box) {
+        App.pasteBlock(block, area, box, (html) => { document.execCommand('insertHTML', false, html); this.decorateLinks(area); sync(); });
+        return;
+      }
       const whole = Clip.copiedTable(e.clipboardData.getData('text/html'), (v) => this.richFromHtml(v, { inline: true }) || '');
       if (whole) { App.pasteTable(block, area, null, whole); return; }
       const grid = Clip.grid(e.clipboardData);
@@ -1938,7 +1998,7 @@ const Blocks = {
       for (const attr of ['href', 'class', 'title']) a.removeAttribute(attr);
     }
     for (const img of copy.querySelectorAll('img[data-attachment]')) {
-      for (const attr of ['src', 'loading', 'class']) img.removeAttribute(attr);
+      for (const attr of ['src', 'loading', 'class', 'title']) img.removeAttribute(attr);
     }
     for (const tab of copy.querySelectorAll('span.tab')) tab.removeAttribute('style');
     return copy.innerHTML;
@@ -2878,6 +2938,7 @@ const Blocks = {
       toast(ok ? 'Table copied. Paste it into another page\'s text to add it there, or into Word or Excel.'
         : 'Could not copy the table: the browser did not allow it.', ok ? 'success' : 'error', ok ? 4000 : 6000);
     };
+    Blocks.copiers.set(block, copyTable);
 
     const draw = () => {
       cells.length = 0;
@@ -4039,6 +4100,50 @@ const App = {
    * and what came after. Text that was empty is replaced by the table.
    */
   pasteTable(block, area, grid, whole = null) {
+    const table = whole || Clip.table(grid);
+    const cut = whole ? whole.cut : grid.cut;
+    delete table.cut;
+    if (!this.placeBox(block, area, table)) return;
+    toast(`Pasted as a table: ${table.rows.length} row${table.rows.length === 1 ? '' : 's'}, ${table.columns.length} column${table.columns.length === 1 ? '' : 's'}.`
+      + (cut ? ` A table holds at most ${Clip.MAX_ROWS} rows and ${Clip.MAX_COLUMNS} columns: the rest was left out.` : ''),
+    cut ? 'error' : 'success', cut ? 7000 : 3500);
+  },
+
+  /**
+   * A box copied with Copy (in the margin), pasted into this text: its photos and files first get
+   * copies of their own on this page, then copied text goes in where the cursor is, and any other box
+   * after this text (splitting it at the cursor), as a pasted table does.
+   */
+  async pasteBlock(block, area, box, insertHtml) {
+    const note = this.note;
+    const sel = window.getSelection();
+    const range = sel.rangeCount && area.contains(sel.getRangeAt(0).startContainer) ? sel.getRangeAt(0).cloneRange() : null;
+    const ids = Clip.attachmentsIn(box);
+    if (ids.length) {
+      this.setState('Copying its photos…');
+      try {
+        const res = await api('POST', `/notes/${note.id}/attachments/copy`, { ids });
+        box = Clip.withAttachments(box, res.copied);
+        note.attachments = res.attachments;
+        document.getElementById('attachmentPanel')?.replaceWith(this.attachmentPanel(note));
+        this.setState('');
+      } catch (err) {
+        toast(`Its photos could not be copied to this page: ${err.message}`, 'error', 7000);
+      }
+      if (this.note !== note) return;
+      area.focus();
+      if (range) { sel.removeAllRanges(); sel.addRange(range); }
+    }
+    if (box.type === 'text') { insertHtml(box.html || ''); return; }
+    if (this.placeBox(block, area, box)) toast('Pasted.', 'success', 2500);
+  },
+
+  /**
+   * Put a box into the page where this text's cursor is: the text split there, the box between its two
+   * halves (in place of the text when that is empty). A protocol pasted into a protocol's text goes
+   * after that protocol, as sections are not put one inside another.
+   */
+  placeBox(block, area, box) {
     const sel = window.getSelection();
     const after = document.createElement('div');
     if (sel.rangeCount && area.contains(sel.getRangeAt(0).startContainer)) {
@@ -4051,27 +4156,31 @@ const App = {
     }
     const empty = (html) => !html.replace(/<(?!img)[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim();
     block.html = Blocks.storable(area);
-    const table = whole || Clip.table(grid);
-    const cut = whole ? whole.cut : grid.cut;
-    delete table.cut;
     const rest = Blocks.storable(after);
-    const place = (list) => {
+    const restBox = empty(rest) ? [] : [{ id: newId(), type: 'text', html: rest }];
+    const place = (list, outer = null) => {
       const i = list.indexOf(block);
       if (i >= 0) {
-        const added = [table, ...(empty(rest) ? [] : [{ id: newId(), type: 'text', html: rest }])];
+        if (box.type === 'section' && outer) {
+          // In a section: the text keeps its halves there, the protocol goes after the section.
+          if (restBox.length) list.splice(i + 1, 0, ...restBox);
+          if (empty(block.html) && !restBox.length) list.splice(i, 1);
+          const top = this.note.content;
+          top.splice(top.indexOf(outer) + 1, 0, box);
+          return true;
+        }
+        const added = [box, ...restBox];
         if (empty(block.html)) list.splice(i, 1, ...added); else list.splice(i + 1, 0, ...added);
         return true;
       }
-      return list.some((b) => b.type === 'section' && place(b.blocks || []));
+      return list.some((b) => b.type === 'section' && place(b.blocks || [], b));
     };
-    if (!place(this.note.content)) return;
+    if (!place(this.note.content)) return false;
     const { blocks, ctx } = this._blocks;
     Blocks.renderList(this.note.content, blocks, ctx);
     this.changed();
-    blocks.querySelector(`[data-block="${table.id}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    toast(`Pasted as a table: ${table.rows.length} row${table.rows.length === 1 ? '' : 's'}, ${table.columns.length} column${table.columns.length === 1 ? '' : 's'}.`
-      + (cut ? ` A table holds at most ${Clip.MAX_ROWS} rows and ${Clip.MAX_COLUMNS} columns: the rest was left out.` : ''),
-    cut ? 'error' : 'success', cut ? 7000 : 3500);
+    blocks.querySelector(`[data-block="${box.id}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    return true;
   },
 
   /** A photo numbered from the text: a numbered photo in its place (just after its text), else at the end. */

@@ -101,4 +101,32 @@ assert.strictEqual(back.charts, undefined);
 assert.strictEqual(Clip.copiedTable('<table><tr><td>1</td></tr></table>'), null);
 assert.strictEqual(Clip.copiedTable('<table data-notebook-table="%7Bnot json"></table>'), null);
 
+// Any box copied with Copy comes back as the same box: new ids, nothing ticked, markup made safe.
+const steps = { id: 's1', type: 'steps', title: 'Spin', items: [{ id: 'i1', html: 'Spin <b>5</b> min', by: 'ann', at: 'x' }, { id: 'i2', text: 'a < b' }] };
+const sb = Clip.copiedBlock(Clip.blockHtml(steps, '<ol><li>Spin</li></ol>'), { inline: (v) => v });
+assert.strictEqual(sb.type, 'steps');
+assert.notStrictEqual(sb.id, 's1');
+assert.deepStrictEqual(sb.items.map((i) => i.html), ['Spin <b>5</b> min', 'a &#60; b']);
+assert.ok(sb.items.every((i) => !i.by && !i.at && !['i1', 'i2'].includes(i.id)), 'nothing ticked, new ids');
+assert.strictEqual(Clip.copiedBlock(Clip.blockHtml({ id: 't', type: 'text', html: '<script>x</script>' }, '')).html,
+  '&#60;script&#62;x&#60;/script&#62;', 'markup is made safe by default');
+// A protocol comes with its boxes, a table in it as a copied table, and no section inside a section.
+const section = { id: 'p', type: 'section', title: 'PCR', source: { kind: 'protocol', id: 'abc', version: 3, name: 'PCR' },
+  blocks: [{ id: 'x', type: 'text', html: '<p>Mix</p>' }, { ...whole, id: 'tb', type: 'table' }, { id: 'n', type: 'section', blocks: [] }, { type: 'junk' }] };
+const back2 = Clip.copiedBlock(Clip.blockHtml(section, ''), { block: (v) => v, inline: (v) => v });
+assert.deepStrictEqual(back2.source, { kind: 'protocol', id: 'abc', version: 3, name: 'PCR' });
+assert.deepStrictEqual(back2.blocks.map((b) => b.type), ['text', 'table']);
+assert.strictEqual(back2.blocks[1].rows[0].cells[3], null, 'ticks in a table are cleared');
+// A gel's photo and pictures in text are found, and pointed at their copies.
+const gel = { id: 'g', type: 'section', title: '', source: {}, blocks: [
+  { id: 'g1', type: 'gel', title: 'Gel', attachment: 'aaaaaaaaaaaa', order: 'rows', lanes: [{ id: 'l', x: 0.1, y: 0.2, label: '1', note: '' }] },
+  { id: 'g2', type: 'text', html: '<p><img data-attachment="bbbbbbbbbbbb"></p>' }] };
+const g2 = Clip.copiedBlock(Clip.blockHtml(gel, ''), { block: (v) => v, inline: (v) => v });
+assert.deepStrictEqual(Clip.attachmentsIn(g2).sort(), ['aaaaaaaaaaaa', 'bbbbbbbbbbbb']);
+const moved = Clip.withAttachments(g2, { aaaaaaaaaaaa: 'cccccccccccc', bbbbbbbbbbbb: 'dddddddddddd', evil: 'x' });
+assert.strictEqual(moved.blocks[0].attachment, 'cccccccccccc');
+assert.ok(moved.blocks[1].html.includes('dddddddddddd'));
+assert.strictEqual(Clip.copiedBlock('<div data-notebook-block="%7Bnope"></div>'), null);
+assert.strictEqual(Clip.copiedBlock(Clip.blockHtml({ type: 'script' }, '')), null);
+
 console.log('clip: all passed');

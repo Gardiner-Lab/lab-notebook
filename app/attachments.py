@@ -36,6 +36,8 @@ from app.db import connect
 from app.people import Person
 
 MAX_BYTES = 50 * 1024 * 1024
+MAX_COPIED = 50          # photos and files coming with one pasted box
+_ATT_ID = content_mod._ATTACHMENT_ID
 # Shown in pages. Anything else is downloaded.
 INLINE_TYPES = {'image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/bmp'}
 # Opened in the browser's own viewer, in a tab of its own.
@@ -198,6 +200,35 @@ def copy_all(conn, from_note: str, to_note: str, username: str) -> Dict[str, str
         if r['source_id'] and r['source_id'] in mapping:
             conn.execute('UPDATE attachments SET source_id = ? WHERE id = ?', (mapping[r['source_id']], mapping[r['id']]))
     return mapping
+
+
+def copy_some(person: Person, att_ids: List[str], to_note: str) -> Dict:
+    """
+    A copied box pasted into another note: that note's own copies of the photos and files the box
+    shows, so it does not depend on the note it came from (and is seen by whoever may see this one).
+    Only attachments this person may open are copied; those already on this note stay as they are.
+    Returns {'copied': {old id: new id}, 'attachments': this note's attachments}.
+    """
+    with connect() as conn:
+        target = notes._row(conn, to_note)
+    if not notes.can_edit(person, target):
+        raise notes.Forbidden('You cannot add files to this note')
+    wanted = list(dict.fromkeys(a for a in att_ids if isinstance(a, str) and _ATT_ID.match(a)))[:MAX_COPIED]
+    mapping: Dict[str, str] = {}
+    with connect() as conn:
+        for att_id in wanted:
+            r = conn.execute('SELECT * FROM attachments WHERE id = ?', (att_id,)).fetchone()
+            if r is None or r['note_id'] == to_note:
+                continue
+            if not notes.can_view(person, _note_any(conn, r['note_id'])):
+                continue
+            new = content_mod.new_id() + content_mod.new_id()
+            conn.execute('INSERT INTO attachments (id, note_id, filename, mime, size, sha256, data, created_by, markup) '
+                         'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                         (new, to_note, r['filename'], r['mime'], r['size'], r['sha256'], r['data'],
+                          person.username, r['markup']))
+            mapping[att_id] = new
+        return {'copied': mapping, 'attachments': listed(conn, to_note)}
 
 
 # --- marking up photos -------------------------------------------------------------

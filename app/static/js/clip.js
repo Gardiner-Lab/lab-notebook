@@ -154,6 +154,11 @@
       if (!m) return null;
       let t;
       try { t = JSON.parse(decodeURIComponent(m[1].replace(/&amp;/g, '&'))); } catch { return null; }
+      return this.tableFrom(t, clean);
+    },
+
+    /** A copied table as a new one (see copiedTable). */
+    tableFrom(t, clean = (v) => this.escape(v)) {
       if (!t || !Array.isArray(t.columns) || !Array.isArray(t.rows) || !t.columns.length) return null;
       const KINDS = ['text', 'number', 'scaled', 'fill', 'check', 'formula'];
       const text = (v) => (typeof v === 'string' ? v : (typeof v === 'number' ? String(v) : ''));
@@ -180,6 +185,73 @@
         if (charts.length) out.charts = charts;
       }
       return out;
+    },
+
+    /**
+     * A notebook box as HTML for the clipboard: what it shows, for Word or a page, with the box itself
+     * along, so pasted into a notebook it comes back as the same box.
+     */
+    blockHtml(block, shown) {
+      return `<div data-notebook-block="${encodeURIComponent(JSON.stringify(block))}">${shown}</div>`;
+    },
+
+    /**
+     * The box a notebook copied, from the HTML on the clipboard, as a new box: new ids, nothing ticked
+     * (it is to be done again where it goes). `clean.block` makes text's markup safe, `clean.inline` a
+     * step's, a task's or a cell's. Null when the clipboard holds no such box.
+     */
+    copiedBlock(html, clean = {}) {
+      const m = /data-notebook-block="([^"]*)"/.exec(String(html || ''));
+      if (!m) return null;
+      let b;
+      try { b = JSON.parse(decodeURIComponent(m[1].replace(/&amp;/g, '&'))); } catch { return null; }
+      return this.freshBlock(b, { block: clean.block || ((v) => this.escape(v)), inline: clean.inline || ((v) => this.escape(v)) });
+    },
+
+    BLOCK_TYPES: ['text', 'table', 'steps', 'tasks', 'section', 'gel'],
+
+    freshBlock(b, clean, nested = false) {
+      if (!b || typeof b !== 'object' || Array.isArray(b) || !this.BLOCK_TYPES.includes(b.type)) return null;
+      const text = (v, n = 300) => (typeof v === 'string' ? v : (typeof v === 'number' ? String(v) : '')).slice(0, n);
+      const items = (list) => (Array.isArray(list) ? list : []).filter((i) => i && typeof i === 'object');
+      const id = newId();
+      switch (b.type) {
+        case 'text': return { id, type: 'text', html: clean.block(text(b.html, 200000)) };
+        case 'table': return this.tableFrom(b, clean.inline);
+        case 'steps': return { id, type: 'steps', title: text(b.title),
+          items: items(b.items).map((i) => ({ id: newId(), html: clean.inline(typeof i.html === 'string' ? i.html : this.escape(text(i.text, 2000))) })) };
+        case 'tasks': return { id, type: 'tasks', title: text(b.title),
+          items: items(b.items).map((i) => ({ id: newId(), html: clean.inline(text(i.html, 8000)), priority: text(i.priority, 20) || 'normal' })) };
+        case 'gel': return { id, type: 'gel', title: text(b.title), attachment: text(b.attachment, 48), order: b.order === 'clicks' ? 'clicks' : 'rows',
+          lanes: items(b.lanes).map((l) => ({ id: newId(), x: +l.x || 0, y: +l.y || 0, label: text(l.label, 100), note: text(l.note, 1000) })) };
+        case 'section': {
+          // A protocol put into a page goes in as one box: not into another one (the server keeps sections one deep).
+          if (nested) return null;
+          const src = b.source && typeof b.source === 'object' ? b.source : {};
+          return { id, type: 'section', title: text(b.title),
+            source: { kind: text(src.kind, 40), id: text(src.id, 80), version: Number.isInteger(src.version) ? src.version : null, name: text(src.name) },
+            blocks: items(b.blocks).map((x) => this.freshBlock(x, clean, true)).filter(Boolean) };
+        }
+        default: return null;
+      }
+    },
+
+    /** The photos and files a box shows: a gel's photo, and pictures in its text, steps, tasks or cells. */
+    attachmentsIn(block) {
+      const json = JSON.stringify(block);
+      const found = new Set();
+      for (const m of json.matchAll(/data-attachment=\\"([0-9a-f]{12,48})\\"/g)) found.add(m[1]);
+      for (const m of json.matchAll(/"attachment":"([0-9a-f]{12,48})"/g)) found.add(m[1]);
+      return [...found];
+    },
+
+    /** The box with its photos and files pointed at their copies ({old id: new id}). */
+    withAttachments(block, copied) {
+      let json = JSON.stringify(block);
+      for (const [from, to] of Object.entries(copied || {})) {
+        if (/^[0-9a-f]{12,48}$/.test(from) && /^[0-9a-f]{12,48}$/.test(to)) json = json.split(from).join(to);
+      }
+      return JSON.parse(json);
     },
 
     // A cell is kept as markup (app/content.py INLINE_TAGS), so copied words go in as words.

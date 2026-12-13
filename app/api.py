@@ -332,6 +332,13 @@ def add_attachments(person, note_id):
     return jsonify({'attachments': attachments.add(person, note_id, files)}), 201
 
 
+@api.post('/notes/<note_id>/attachments/copy')
+@signed_in
+def copy_attachments(person, note_id):
+    ids = _body().get('ids')
+    return jsonify(attachments.copy_some(person, ids if isinstance(ids, list) else [], note_id))
+
+
 @api.post('/notes/<parent_id>/import')
 @signed_in
 def import_notes(person, parent_id):

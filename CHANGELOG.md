@@ -4,6 +4,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
+### Added
+- **Copy any block.** Every block has Copy in its margin, not only tables: text, steps, a protocol or MoClo
+  reaction put into the page, a gel photo, a to-do list. Pasted into the text of this or another page it comes back
+  as the same block, where the cursor is, with nothing ticked; its photos get copies of their own on that page, so
+  it does not depend on the page it came from. Pasted into Word or an email it comes as what it shows.
+
+### Fixed
+- A picture in text was saved with its "Open the full picture" tip; the tip is shown, not kept.
 
 ## [0.48.0] - 2026-12-12
 ### Added
