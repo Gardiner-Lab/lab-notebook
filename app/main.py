@@ -11,7 +11,7 @@ import os
 
 from flask import Flask, redirect, render_template, request
 
-APP_VERSION = '0.50.0'
+APP_VERSION = '0.51.0'
 
 
 class PrefixMiddleware:

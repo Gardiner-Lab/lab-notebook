@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.51.0] - 2026-12-14
 ### Added
 - **Mark up a PDF**: draw, highlight, point with arrows, frame and write on an attached PDF, a page at a
   time, with the photo editor's tools (Mark up in the PDF's viewer, or the pencil under Attachments). The
