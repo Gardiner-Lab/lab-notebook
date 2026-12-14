@@ -4,6 +4,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
+### Fixed
+- **LibreOffice and RTF files open in the notebook**: an OpenDocument text, spreadsheet or presentation (.odt,
+  .ods, .odp and their templates) or an RTF file is shown as a PDF in the notebook's viewer, as Word,
+  PowerPoint and Excel files are, instead of only downloading. Ones attached before open too.
 
 ## [0.51.0] - 2026-12-14
 ### Added

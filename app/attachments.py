@@ -59,6 +59,19 @@ KINDS = [('pdf', ('application/pdf',)),
 mimetypes.add_type('application/vnd.openxmlformats-officedocument.wordprocessingml.document', '.docx')
 mimetypes.add_type('application/vnd.openxmlformats-officedocument.presentationml.presentation', '.pptx')
 mimetypes.add_type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '.xlsx')
+# OpenDocument (LibreOffice) and RTF: shown as a PDF, as Word, PowerPoint and Excel files are. Python's
+# own table only has these where the system lists them, and the notebook's image does not.
+for ext, mime in (('.odt', 'application/vnd.oasis.opendocument.text'),
+                  ('.ott', 'application/vnd.oasis.opendocument.text-template'),
+                  ('.ods', 'application/vnd.oasis.opendocument.spreadsheet'),
+                  ('.ots', 'application/vnd.oasis.opendocument.spreadsheet-template'),
+                  ('.odp', 'application/vnd.oasis.opendocument.presentation'),
+                  ('.otp', 'application/vnd.oasis.opendocument.presentation-template'),
+                  ('.rtf', 'application/rtf'),
+                  ('.doc', 'application/msword'), ('.xls', 'application/vnd.ms-excel'),
+                  ('.ppt', 'application/vnd.ms-powerpoint')):
+    mimetypes.add_type(mime, ext)
+OFFICE_KINDS = ('word', 'powerpoint', 'excel')
 for ext in ('.gb', '.gbk', '.ape'):
     mimetypes.add_type('chemical/x-genbank', ext)
 mimetypes.add_type('application/x-snapgene', '.dna')
@@ -95,6 +108,11 @@ def kind(mime: str, filename: str = '') -> str:
     # Files attached before the notebook knew these endings were kept as plain bytes.
     if mime == 'application/octet-stream' and os.path.splitext(filename.lower())[1] in MODEL_TYPES:
         return 'model'
+    # Nor office files the notebook did not know the endings of (OpenDocument, RTF): known by their name now.
+    if mime == 'application/octet-stream' and filename:
+        named = kind(mimetypes.guess_type(filename.lower())[0] or mime)
+        if named in OFFICE_KINDS:
+            return named
     for name, marks in KINDS:
         if any(m in mime for m in marks):
             return name
@@ -117,7 +135,8 @@ def _summary(row) -> dict:
             'size': row['size'], 'image': row['mime'] in INLINE_TYPES,
             'preview': row['mime'] in PREVIEW_TYPES, 'kind': kind(row['mime'], row['filename']),
             'model': kind(row['mime'], row['filename']) == 'model',
-            'view': viewer.converted(kind(row['mime'])) or kind(row['mime']) in viewer.TEXT_KINDS,
+            'view': viewer.converted(kind(row['mime'], row['filename']))
+            or kind(row['mime'], row['filename']) in viewer.TEXT_KINDS,
             'created_by': row['created_by'], 'created_at': row['created_at'],
             # Marked up from another photo of the note: which.
             'source_id': row['source_id'] if 'source_id' in keys else None}

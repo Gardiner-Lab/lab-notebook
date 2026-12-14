@@ -811,7 +811,7 @@ def test_a_copy_of_a_page_keeps_its_marked_up_photos_marked_from_its_own_origina
     assert [m['t'] for m in ana.get(f"/api/attachments/{new_marked['id']}/markup").get_json()['marks']] == ['rect']
 
 
-def test_office_and_text_files_open_in_the_browser(as_user, monkeypatch):
+def test_office_and_text_files_open_in_the_browser(as_user, monkeypatch, world):
     import http.server
     import threading
     calls = []
@@ -850,6 +850,18 @@ def test_office_and_text_files_open_in_the_browser(as_user, monkeypatch):
     assert ana.get(f"/api/attachments/{sheet['id']}?download").data == xlsx
     server.shutdown()
     monkeypatch.setenv('CONVERTER_URL', 'http://127.0.0.1:9')
+    # OpenDocument and RTF files are office files too, shown as a PDF; so is one attached before the
+    # notebook knew their endings (kept as plain bytes).
+    for name in ('minutes.odt', 'plates.ods', 'talk.odp', 'letter.rtf'):
+        f = _attach(ana, page['id'], (name, xlsx + name.encode())).get_json()['attachments'][0]
+        assert f['view'] is True and f['kind'] in ('word', 'excel', 'powerpoint'), (name, f)
+    import sqlite3
+    conn = sqlite3.connect(world['paths']['notebook'])
+    conn.execute("UPDATE attachments SET mime = 'application/octet-stream' WHERE id = ?", (f['id'],))
+    conn.commit()
+    old = next(a for a in ana.get(f"/api/notes/{page['id']}").get_json()['note']['attachments'] if a['id'] == f['id'])
+    assert (old['kind'], old['view']) == ('word', True)
+    assert ana.get(f"/api/attachments/{f['id']}?view").status_code == 502, 'sent to the converter'
     other = _attach(ana, page['id'], ('other.doc', xlsx + b'x')).get_json()['attachments'][0]
     failed = ana.get(f"/api/attachments/{other['id']}?view")
     assert failed.status_code == 502 and b'Download it' in failed.data
