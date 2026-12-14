@@ -480,6 +480,8 @@ div.step-text:empty::before { content: attr(data-placeholder); color: var(--mute
 .markup-btn:hover { background: var(--hover); }
 .markup-btn .tt-glyph { width: 1.3em; height: 1.3em; vertical-align: -.3em; }
 .markup-btn.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); background: var(--accent-soft); }
+.markup-btn:disabled { opacity: .4; cursor: default; }
+.markup-page { white-space: nowrap; padding: 0 .4rem; align-self: center; min-width: 11.5em; text-align: center; font-variant-numeric: tabular-nums; }
 .markup-btn.swatch { min-width: 1.7rem; width: 1.7rem; height: 1.7rem; border-radius: 50%; border: 2px solid var(--tt-border); margin: .2rem; }
 .markup-btn.swatch.on { box-shadow: 0 0 0 3px var(--accent); }
 .size-dot { display: inline-block; border-radius: 50%; background: var(--text); }

@@ -487,6 +487,15 @@ def get_markup(person, att_id):
     return jsonify(attachments.marked(person, att_id))
 
 
+@api.get('/attachments/<att_id>/pages/<int:index>')
+@signed_in
+def markup_page(person, att_id, index):
+    """A page of a PDF, as a picture for the mark-up editor to draw on."""
+    response = Response(attachments.page_picture(person, att_id, index), mimetype='image/png')
+    response.headers['Cache-Control'] = 'private, max-age=86400'
+    return response
+
+
 @api.post('/attachments/<att_id>/markup')
 @signed_in
 def save_markup(person, att_id):

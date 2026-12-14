@@ -714,7 +714,7 @@ def test_a_photo_marked_up_keeps_the_original_and_its_marks(as_user):
     assert listed == [photo['id'], second['id']]
     assert ana.get(f"/api/attachments/{first['id']}").status_code == 200
 
-    # Only who may change the note marks up its photos; nothing but photos, nothing but pictures.
+    # Only who may change the note marks up its photos; nothing but pictures, nor a PDF that cannot be read.
     assert lead.get(f"/api/attachments/{photo['id']}/markup").status_code == 200
     assert _mark(lead, photo['id'], [arrow]).status_code == 403
     pdf = _attach(ana, page['id'], ('scan.pdf', b'%PDF-1.4 x')).get_json()['attachments'][0]
@@ -724,6 +724,78 @@ def test_a_photo_marked_up_keeps_the_original_and_its_marks(as_user):
     assert _mark(ana, photo['id'], [{'t': 'pen', 'c': 'red;}', 'p': [1, 2, 3]}]).status_code == 400
     bad_colour = _mark(ana, photo['id'], [{'t': 'pen', 'c': 'url(x)', 'w': 3, 'p': [1, 2, 3, 4]}]).get_json()['attachment']
     assert ana.get(f"/api/attachments/{bad_colour['id']}/markup").get_json()['marks'][0]['c'] == '#ef4444'
+
+
+def _two_page_pdf():
+    """A portrait page, cropped, and a page turned a quarter: the editor sees each as it is shown."""
+    from pypdf import PdfWriter
+    w = PdfWriter()
+    w.add_blank_page(width=300, height=400).cropbox.lower_left = (20, 30)
+    w.add_blank_page(width=300, height=400).rotate(90)
+    out = io.BytesIO()
+    w.write(out)
+    return out.getvalue()
+
+
+def _shown(pdf_bytes, index):
+    import pypdfium2 as pdfium
+    return pdfium.PdfDocument(pdf_bytes)[index].render(scale=1).to_pil().convert('RGB')
+
+
+def test_a_pdf_marked_up_gets_its_marks_drawn_into_a_copy_where_they_were_put(as_user):
+    ana, lead = as_user('ana'), as_user('lead')
+    page = _page(ana, _me(ana)['notebook'], 'Paper to read')
+    original = _two_page_pdf()
+    pdf = _attach(ana, page['id'], ('paper.pdf', original)).get_json()['attachments'][0]
+
+    # The editor gets each page's size as shown (cropped; turned), and each page as a picture.
+    opened = ana.get(f"/api/attachments/{pdf['id']}/markup").get_json()
+    assert opened == {'id': pdf['id'], 'source_id': pdf['id'], 'mime': 'application/pdf', 'marks': [],
+                      'pages': [{'w': 280, 'h': 370}, {'w': 400, 'h': 300}]}
+    picture = ana.get(f"/api/attachments/{pdf['id']}/pages/1")
+    assert picture.status_code == 200 and picture.mimetype == 'image/png'
+    from PIL import Image
+    assert Image.open(io.BytesIO(picture.data)).size == (1200, 900)
+    assert ana.get(f"/api/attachments/{pdf['id']}/pages/2").status_code == 400
+
+    box = {'t': 'rect', 'c': '#ff0000', 'w': 4, 'p': [10, 10, 100, 60], 'pg': 1}
+    words = {'t': 'text', 'c': '#0000ff', 'w': 12, 'p': [40, 200], 's': 'see (Fig. 2) 5 µl', 'pg': 0}
+    r = ana.post(f"/api/attachments/{pdf['id']}/markup", data={'marks': json.dumps([box, words])})
+    assert r.status_code == 201, r.get_json()
+    marked = r.get_json()['attachment']
+    assert marked['filename'] == 'paper (marked up).pdf' and marked['source_id'] == pdf['id']
+    assert marked['mime'] == 'application/pdf'
+    data = ana.get(f"/api/attachments/{marked['id']}").data
+    # The box is where it was drawn on the turned page; the original is untouched.
+    shown = _shown(data, 1)
+    assert shown.getpixel((10, 35)) == (255, 0, 0) and shown.getpixel((55, 35)) == (255, 255, 255)
+    assert _shown(original, 1).getpixel((10, 35)) == (255, 255, 255)
+    assert ana.get(f"/api/attachments/{pdf['id']}").data == original
+    # The words are written as words.
+    from pypdf import PdfReader
+    assert 'see (Fig. 2) 5 µl' in PdfReader(io.BytesIO(data)).pages[0].extract_text()
+
+    # Opened again: the original's pages, with the marks to change; marked again, it replaces the first.
+    again = ana.get(f"/api/attachments/{marked['id']}/markup").get_json()
+    assert again['source_id'] == pdf['id'] and [m['pg'] for m in again['marks']] == [1, 0]
+    assert ana.get(f"/api/attachments/{marked['id']}/pages/0").status_code == 200
+    second = ana.post(f"/api/attachments/{marked['id']}/markup", data={'marks': json.dumps([box])}).get_json()['attachment']
+    listed = [a['id'] for a in ana.get(f"/api/notes/{page['id']}").get_json()['note']['attachments']]
+    assert listed == [pdf['id'], second['id']]
+
+    # A damaged PDF that browsers still show (no table of its parts) is mended as it is marked up.
+    damaged = b'%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n' \
+        b'3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF'
+    broken = _attach(ana, page['id'], ('broken.pdf', damaged)).get_json()['attachments'][0]
+    mended = ana.post(f"/api/attachments/{broken['id']}/markup", data={'marks': json.dumps([{**box, 'pg': 0}])})
+    assert mended.status_code == 201, mended.get_json()
+    assert _shown(ana.get(f"/api/attachments/{mended.get_json()['attachment']['id']}").data, 0).getpixel((10, 35)) == (255, 0, 0)
+
+    # A page it does not have, or someone who cannot change the note: refused.
+    assert ana.post(f"/api/attachments/{pdf['id']}/markup", data={'marks': json.dumps([{**box, 'pg': 2}])}).status_code == 400
+    assert ana.post(f"/api/attachments/{pdf['id']}/markup", data={'marks': json.dumps([{**box, 'pg': '1'}])}).status_code == 400
+    assert lead.get(f"/api/attachments/{pdf['id']}/pages/0").status_code == 200
+    assert lead.post(f"/api/attachments/{pdf['id']}/markup", data={'marks': json.dumps([box])}).status_code == 403
 
 
 def test_a_copy_of_a_page_keeps_its_marked_up_photos_marked_from_its_own_originals(as_user):

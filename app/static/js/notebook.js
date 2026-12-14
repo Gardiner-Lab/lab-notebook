@@ -684,13 +684,17 @@ const Viewer = {
     const tab = el('a', { class: 'btn btn-secondary btn-sm', target: '_blank', rel: 'noopener', title: 'Open it in a tab of its own' }, glyph('external'), ' New tab');
     const prev = el('button', { class: 'btn btn-secondary btn-sm', title: 'The one before (←)', onclick: () => go(-1) }, glyph('chevron-left'));
     const next = el('button', { class: 'btn btn-secondary btn-sm', title: 'The next one (→)', onclick: () => go(1) }, glyph('chevron-right'));
+    // A PDF of the open note, for someone who can change it: draw and write on it.
+    const markable = (a) => a.mime === 'application/pdf' && App.note?.can_edit && App.note.id === a.note_id;
+    const markUp = el('button', { class: 'btn btn-secondary btn-sm', title: 'Draw and write on it (the PDF is kept as it is)',
+      onclick: () => { const id = list[at].id; close(); App.markUp(id); } }, glyph('pencil'), ' Mark up');
     let shown3d = null;      // the 3D viewer, put away when moving on
     const leave3d = () => { shown3d?.then((v) => v?.dispose()); shown3d = null; };
     const close = () => { leave3d(); box.remove(); document.removeEventListener('keydown', keys); };
     const box = el('div', { class: 'viewer-backdrop', id: 'docViewer', role: 'dialog', 'aria-modal': 'true' },
       el('div', { class: 'viewer' },
         el('div', { class: 'viewer-head' }, title, count,
-          el('span', { class: 'viewer-tools' }, list.length > 1 ? [prev, next] : null, download, tab,
+          el('span', { class: 'viewer-tools' }, list.length > 1 ? [prev, next] : null, markUp, download, tab,
             el('button', { class: 'icon-btn', title: 'Close (Esc)', onclick: close }, glyph('close')))),
         stage));
     const show = () => {
@@ -700,6 +704,7 @@ const Viewer = {
       download.href = attachmentUrl(a.id, true);
       tab.href = a.image ? attachmentUrl(a.id) : viewUrl(a.id);
       tab.hidden = !!a.model;
+      markUp.hidden = !markable(a);
       leave3d();
       if (a.model) {
         const host = el('div', { class: 'viewer-3d' });
@@ -4090,7 +4095,7 @@ const App = {
         Blocks.renderList(note.content, blocks, ctx);
         document.getElementById('attachmentPanel')?.replaceWith(this.attachmentPanel(note));
         this.changed();
-        if (att) toast('Marked up. The original photo is kept, under Attachments.', 'success', 5000);
+        if (att) toast(`Marked up. The original ${att.mime === 'application/pdf' ? 'PDF' : 'photo'} is kept, under Attachments.`, 'success', 5000);
       },
     });
   },
@@ -4302,7 +4307,8 @@ const App = {
           el('div', { class: 'hint' }, `${sizeLabel(a.size)} · ${who(a.created_by) || '—'} · ${localTime(a.created_at)}`)),
         el('span', { class: 'attachment-actions' },
           el('a', { class: 'btn btn-secondary btn-sm', href: attachmentUrl(a.id, true), title: 'Download' }, glyph('save')),
-          note.can_edit && a.image ? el('button', { class: 'btn btn-secondary btn-sm', title: 'Draw and write on it (the photo is kept as it is)',
+          note.can_edit && (a.image || a.mime === 'application/pdf') ? el('button', { class: 'btn btn-secondary btn-sm',
+            title: `Draw and write on it (the ${a.image ? 'photo' : 'PDF'} is kept as it is)`,
             onclick: () => this.markUp(a.id) }, glyph('pencil')) : null,
           note.can_edit ? el('button', { class: 'btn btn-secondary btn-sm', title: 'Show it at the end of the page',
             onclick: () => insert(a) }, 'Insert') : null,

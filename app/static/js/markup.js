@@ -13,6 +13,11 @@
  * The numbers are not drawn into the picture: they belong to the page's
  * numbered photo (a gel block), which shows them over it, as gel lanes are.
  *
+ * A PDF is marked up the same way, a page at a time: its pages are drawn as
+ * pictures by the notebook (app/pdfmarks.py), each mark keeps the page it is on
+ * (pg) and its points in PDF points, and the notebook draws the marks into a
+ * copy of the PDF, so its own text stays as it was. PDFs have no numbering.
+ *
  *   Markup.open({ attachmentId, spots: {order, lanes}, onSaved(attachment, lanes) })
  *
  * onSaved gets the new marked-up picture, or null when the drawing did not
@@ -32,17 +37,36 @@ const Markup = {
   async open({ attachmentId, spots = null, onSaved }) {
     let info;
     try { info = await api('GET', `/attachments/${attachmentId}/markup`); } catch (err) { toast(err.message, 'error'); return; }
-    const image = new Image();
-    image.src = attachmentUrl(info.source_id);
-    try { await image.decode(); } catch (err) { toast('The photo could not be opened', 'error'); return; }
-    this.show(image, info, attachmentId, spots, onSaved);
+    const pdf = !!info.pages;
+    if (pdf && !info.pages.length) { toast('The PDF has no pages', 'error'); return; }
+    const image = await this.picture(pdf ? this.pageUrl(attachmentId, 0) : attachmentUrl(info.source_id));
+    if (!image) { toast(`The ${pdf ? 'PDF' : 'photo'} could not be opened`, 'error'); return; }
+    this.show(image, info, attachmentId, pdf ? null : spots, onSaved);
   },
 
-  show(image, info, attachmentId, spotsGiven, onSaved) {
-    const W = image.naturalWidth;
-    const H = image.naturalHeight;
-    // One unit: what a thin line is, in the photo's own pixels, so marks look the same on any photo.
-    const unit = Math.max(2, Math.round(Math.max(W, H) / 320));
+  /** A picture, loaded; null when it cannot be. */
+  async picture(src) {
+    const image = new Image();
+    image.src = src;
+    try { await image.decode(); } catch (err) { return null; }
+    return image;
+  },
+
+  pageUrl: (attachmentId, index) => url(`/api/attachments/${attachmentId}/pages/${index}`),
+
+  show(firstImage, info, attachmentId, spotsGiven, onSaved) {
+    // A PDF: pages turned one at a time, the marks in PDF points; a photo: its own pixels.
+    const pdf = !!info.pages;
+    const pages = pdf ? info.pages : null;
+    let page = 0;
+    let image = firstImage;
+    const pictures = new Map([[0, firstImage]]);
+    let W = pdf ? pages[0].w : image.naturalWidth;
+    let H = pdf ? pages[0].h : image.naturalHeight;
+    // One unit: what a thin line is, in the photo's own pixels, so marks look the same on any photo;
+    // on a PDF, a point.
+    const unit = pdf ? 1 : Math.max(2, Math.round(Math.max(W, H) / 320));
+    const onPage = (m) => !pdf || (m.pg || 0) === page;
     let marks = (info.marks || []).map((m) => ({ ...m, p: [...m.p] }));
     // Numbered spots, in the photo's pixels; a gel numbers them by rows, anything else as clicked.
     const order = spotsGiven?.order === 'rows' ? 'rows' : 'clicks';
@@ -55,12 +79,13 @@ const Markup = {
     const undo = [];
     const redo = [];
     let tool = store.get('markupTool', 'arrow');
+    if (pdf && tool === 'number') tool = 'pen';
     let colour = store.get('markupColour', '#ef4444');
     let size = store.get('markupSize', 2);
     let current = null;
     let changed = false;
 
-    const canvas = el('canvas', { class: 'markup-canvas', width: W, height: H });
+    const canvas = el('canvas', { class: 'markup-canvas', width: image.naturalWidth, height: image.naturalHeight });
     const g = canvas.getContext('2d');
     const stage = el('div', { class: 'markup-stage' }, canvas);
 
@@ -75,9 +100,12 @@ const Markup = {
     // How big a number's disc is: 12 pixels on the screen, however big the photo.
     const disc = () => 12 * W / (canvas.getBoundingClientRect().width || W);
     const draw = (withNumbers = true) => {
+      // The canvas has the picture's pixels; the marks are drawn in the photo's pixels or the PDF's points.
+      g.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
       g.clearRect(0, 0, W, H);
-      g.drawImage(image, 0, 0);
-      for (const m of current && !current.rubbing ? [...marks, current] : marks) this.paint(g, m);
+      g.drawImage(image, 0, 0, W, H);
+      for (const m of current && !current.rubbing ? [...marks, current] : marks) if (onPage(m)) this.paint(g, m);
+      labelPage();
       if (withNumbers) numberedSpots().forEach((s, i) => this.number(g, s.x, s.y, i + 1, disc(), s.id === lit));
     };
 
@@ -90,7 +118,7 @@ const Markup = {
     const tolerance = () => 8 * W / (canvas.getBoundingClientRect().width || W);
     const rubOut = (x, y) => {
       for (let i = marks.length - 1; i >= 0; i--) {
-        if (this.hits(g, marks[i], x, y, tolerance())) {
+        if (onPage(marks[i]) && this.hits(g, marks[i], x, y, tolerance())) {
           if (!current) { remember(); current = { rubbing: true }; }
           marks.splice(i, 1);
           draw();
@@ -119,6 +147,7 @@ const Markup = {
       if (tool === 'erase') { current = null; rubOut(x, y); return; }
       const w = size * unit * (tool === 'highlight' ? 5 : 1);
       current = { t: tool, c: colour, w, p: tool === 'pen' || tool === 'highlight' ? [x, y] : [x, y, x, y] };
+      if (pdf) current.pg = page;
       draw();
     });
     canvas.addEventListener('pointermove', (e) => {
@@ -195,7 +224,11 @@ const Markup = {
       const done = (keep) => {
         const text = box.value.trim();
         box.remove();
-        if (keep && text) { remember(); marks.push({ t: 'text', c: colour, w: px, p: [x, y], s: text }); draw(); }
+        if (keep && text) {
+          remember();
+          marks.push({ t: 'text', c: colour, w: px, p: [x, y], s: text, ...(pdf ? { pg: page } : {}) });
+          draw();
+        }
       };
       box.addEventListener('keydown', (e) => {
         e.stopPropagation();
@@ -229,10 +262,46 @@ const Markup = {
       draw();
       side();
     };
+    /* a PDF's pages, one at a time */
+    const pageLabel = el('span', { class: 'markup-page hint' });
+    const prevPage = el('button', { class: 'markup-btn', type: 'button', title: 'The page before (Page Up)', onclick: () => turn(page - 1) }, glyph('chevron-left'));
+    const nextPage = el('button', { class: 'markup-btn', type: 'button', title: 'The next page (Page Down)', onclick: () => turn(page + 1) }, glyph('chevron-right'));
+    const pager = pdf ? el('span', { class: 'markup-group' }, prevPage, pageLabel, nextPage) : null;
+    const labelPage = () => {
+      if (!pdf) return;
+      const marked = new Set(marks.map((m) => m.pg || 0)).size;
+      pageLabel.textContent = `Page ${page + 1} of ${pages.length}${marked ? ` · ${marked} marked` : ''}`;
+      prevPage.disabled = page === 0;
+      nextPage.disabled = page === pages.length - 1;
+    };
+    let turning = 0;
+    const turn = async (to) => {
+      if (!pdf || to < 0 || to >= pages.length || to === page) return;
+      stage.querySelector('.markup-text')?.blur();
+      const ticket = ++turning;
+      if (!pictures.has(to)) {
+        pageLabel.textContent = `Page ${to + 1} of ${pages.length} · opening…`;
+        const loaded = await this.picture(this.pageUrl(attachmentId, to));
+        if (ticket !== turning) return;
+        if (!loaded) { toast(`Page ${to + 1} could not be opened`, 'error'); labelPage(); return; }
+        pictures.set(to, loaded);
+      }
+      page = to;
+      image = pictures.get(to);
+      W = pages[to].w;
+      H = pages[to].h;
+      current = null;
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      stage.scrollTop = 0;
+      labelPage();
+      draw();
+    };
     const undoBtn = el('button', { class: 'markup-btn', title: 'Undo (Ctrl+Z)', type: 'button', onclick: () => step(undo, redo) }, glyph('undo'));
     const redoBtn = el('button', { class: 'markup-btn', title: 'Redo (Ctrl+Y)', type: 'button', onclick: () => step(redo, undo) }, glyph('redo'));
     const bar = el('div', { class: 'markup-bar' },
-      el('span', { class: 'markup-group' }, this.TOOLS.map(([v, l, t]) => button('tool', v, l, t, v === tool))),
+      pdf ? pager : null,
+      el('span', { class: 'markup-group' }, this.TOOLS.filter(([v]) => !pdf || v !== 'number').map(([v, l, t]) => button('tool', v, l, t, v === tool))),
       el('span', { class: 'markup-group' }, this.COLOURS.map(([v, name]) => {
         const b = button('colour', v, '', name, v === colour);
         b.classList.add('swatch');
@@ -244,19 +313,19 @@ const Markup = {
         return b;
       })),
       el('span', { class: 'markup-group' }, undoBtn, redoBtn,
-        el('button', { class: 'markup-btn', title: 'Take away every drawn mark (the numbers stay)', type: 'button', onclick: () => {
-          if (!marks.length) return;
+        el('button', { class: 'markup-btn', title: pdf ? 'Take away every mark on this page' : 'Take away every drawn mark (the numbers stay)', type: 'button', onclick: () => {
+          if (!marks.some(onPage)) return;
           remember();
-          marks = [];
+          marks = marks.filter((m) => !onPage(m));
           draw();
         } }, 'Clear')),
       el('span', { class: 'markup-spacer' }),
-      el('span', { class: 'hint markup-note' }, 'The original photo is kept as it is.'),
+      el('span', { class: 'hint markup-note' }, `The original ${pdf ? 'PDF' : 'photo'} is kept as it is.`),
       el('button', { class: 'btn btn-secondary btn-sm', type: 'button', onclick: () => leave() }, 'Cancel'),
       el('button', { class: 'btn btn-primary btn-sm', type: 'button', onclick: (e) => save(e.currentTarget) }, 'Save'));
     canvas.dataset.tool = tool;
 
-    const backdrop = el('div', { class: 'markup-backdrop', role: 'dialog', 'aria-label': 'Mark up the photo' }, bar,
+    const backdrop = el('div', { class: 'markup-backdrop', role: 'dialog', 'aria-label': `Mark up the ${pdf ? 'PDF' : 'photo'}` }, bar,
       el('div', { class: 'markup-body' }, stage, panel));
     const keys = (e) => {
       // Typing a label, or a dialog open over the editor (leave without saving?): not for the editor.
@@ -265,13 +334,15 @@ const Markup = {
       if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); step(undo, redo); }
       else if (mod && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) { e.preventDefault(); step(redo, undo); }
       else if (e.key === 'Escape') { e.preventDefault(); leave(); }
+      else if (pdf && e.key === 'PageDown') { e.preventDefault(); turn(page + 1); }
+      else if (pdf && e.key === 'PageUp') { e.preventDefault(); turn(page - 1); }
     };
     const close = () => { document.removeEventListener('keydown', keys, true); backdrop.remove(); };
     const leave = () => {
       if (!changed) { close(); return; }
       modal({
         title: 'Leave without saving?',
-        build: (b) => b.append(el('p', {}, 'The marks you made are not kept. The photo stays as it was.')),
+        build: (b) => b.append(el('p', {}, `The marks you made are not kept. The ${pdf ? 'PDF' : 'photo'} stays as it was.`)),
         buttons: [{ label: 'Keep marking', kind: 'secondary' }, { label: 'Leave', kind: 'danger', onClick: close }],
       });
     };
@@ -280,15 +351,18 @@ const Markup = {
       btn.disabled = true;
       stage.querySelector('.markup-text')?.blur();
       current = null;
-      const lanes = numberedSpots().map((s) => ({ id: s.id, x: s.x / W, y: s.y / H, label: s.label, note: s.note }));
+      const lanes = pdf ? [] : numberedSpots().map((s) => ({ id: s.id, x: s.x / W, y: s.y / H, label: s.label, note: s.note }));
       // Only the numbers changed: no new picture, the photo stays as it is.
       if (!drawingChanged) { close(); onSaved?.(null, lanes); return; }
-      draw(false);         // the picture is the drawing; the numbers stay the page's
-      // The marked-up picture as the original was: a JPEG photo stays a JPEG.
-      const jpeg = info.mime === 'image/jpeg';
-      const blob = await new Promise((resolve) => canvas.toBlob(resolve, jpeg ? 'image/jpeg' : 'image/png', 0.92));
       const form = new FormData();
-      form.append('picture', blob, jpeg ? 'marked.jpg' : 'marked.png');
+      // A PDF's marks are drawn into a copy of it by the notebook; a photo's picture is drawn here.
+      if (!pdf) {
+        draw(false);         // the picture is the drawing; the numbers stay the page's
+        // The marked-up picture as the original was: a JPEG photo stays a JPEG.
+        const jpeg = info.mime === 'image/jpeg';
+        const blob = await new Promise((resolve) => canvas.toBlob(resolve, jpeg ? 'image/jpeg' : 'image/png', 0.92));
+        form.append('picture', blob, jpeg ? 'marked.jpg' : 'marked.png');
+      }
       form.append('marks', JSON.stringify(marks));
       try {
         const res = await fetch(url(`/api/attachments/${attachmentId}/markup`), { method: 'POST', body: form, credentials: 'same-origin' });

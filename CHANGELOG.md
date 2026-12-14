@@ -4,6 +4,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
+### Added
+- **Mark up a PDF**: draw, highlight, point with arrows, frame and write on an attached PDF, a page at a
+  time, with the photo editor's tools (Mark up in the PDF's viewer, or the pencil under Attachments). The
+  marks are drawn into a copy of the PDF as shapes and text, not as a picture, so the PDF's own text stays
+  sharp and searchable; the copy keeps its marks to change later, and the original is kept as it was.
 
 ## [0.50.0] - 2026-12-13
 ### Added

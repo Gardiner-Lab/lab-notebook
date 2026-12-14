@@ -17,10 +17,12 @@ could run as a page are sent as plain bytes, so a file cannot run scripts in
 the notebook for whoever opens it. Removing an attachment takes it off the note's
 list, but keeps it for the versions in the note's history that show it.
 
-A photo can be marked up (drawn and written on) in the page. That never changes
-the photo: the marked-up picture is a new attachment, made from the original,
-and the marks are kept with it so they can be changed again later. Marking up
-a marked-up picture again replaces it on the list; the original stays.
+A photo or a PDF can be marked up (drawn and written on) in the page. That
+never changes it: the marked-up picture or PDF is a new attachment, made from
+the original, and the marks are kept with it so they can be changed again
+later. Marking up a marked-up one again replaces it on the list; the original
+stays. A PDF's marks are drawn into its pages (pdfmarks.py), so its own text
+stays as it was.
 """
 
 import hashlib
@@ -31,7 +33,7 @@ import re
 from typing import Dict, List, Optional
 
 from app import content as content_mod
-from app import notes, viewer
+from app import notes, pdfmarks, viewer
 from app.db import connect
 from app.people import Person
 
@@ -239,8 +241,8 @@ MAX_POINTS = 50_000
 _COLOUR = re.compile(r'^#[0-9a-fA-F]{6}$')
 
 
-def _marks(raw) -> List[dict]:
-    """The marks drawn on a photo, checked: shapes with a colour, a width and their points."""
+def _marks(raw, pages: Optional[int] = None) -> List[dict]:
+    """The marks drawn on a photo, checked: shapes with a colour, a width and their points (and a PDF's, their page)."""
     if isinstance(raw, str):
         try:
             raw = json.loads(raw)
@@ -267,6 +269,12 @@ def _marks(raw) -> List[dict]:
             raise ValueError('A mark has too many points, or none')
         mark = {'t': m['t'], 'c': m.get('c') if _COLOUR.match(str(m.get('c') or '')) else '#ef4444',
                 'w': min(max(number(m.get('w') or 4), 0.5), 400), 'p': pts}
+        if pages is not None:
+            # A PDF's mark: the page it is on, from 0.
+            pg = m.get('pg') or 0
+            if not isinstance(pg, int) or isinstance(pg, bool) or not 0 <= pg < pages:
+                raise ValueError('A mark is on a page the PDF does not have')
+            mark['pg'] = pg
         if m['t'] == 'text':
             mark['s'] = str(m.get('s') or '')[:500]
             if not mark['s'].strip():
@@ -275,58 +283,81 @@ def _marks(raw) -> List[dict]:
     return marks
 
 
-def marked(person: Person, att_id: str) -> Dict:
-    """What a photo is marked up from, and its marks: what the editor opens to change them."""
+MARKABLE = INLINE_TYPES | PREVIEW_TYPES
+
+
+def _markable(person: Person, att_id: str, edit: bool = False):
+    """The attachment to mark up, and the original it is made from."""
     with connect() as conn:
         row = conn.execute('SELECT * FROM attachments WHERE id = ?', (att_id,)).fetchone()
         if row is None:
             raise notes.NotFound('No such file')
-        note = _note_any(conn, row['note_id'])
-    if not notes.can_view(person, note):
-        raise notes.Forbidden('This file is not yours to open')
-    if row['mime'] not in INLINE_TYPES:
-        raise ValueError('Only photos can be marked up')
-    source = row
-    if row['source_id']:
-        with connect() as conn:
+        note = notes._row(conn, row['note_id']) if edit else _note_any(conn, row['note_id'])
+        source = row
+        if row['source_id']:
             source = conn.execute('SELECT * FROM attachments WHERE id = ?', (row['source_id'],)).fetchone() or row
-    return {'id': row['id'], 'source_id': source['id'], 'mime': source['mime'],
-            'marks': json.loads(row['markup']) if row['source_id'] and row['markup'] else []}
+    if edit and not notes.can_edit(person, note):
+        raise notes.Forbidden('You cannot change the files of this note')
+    if not edit and not notes.can_view(person, note):
+        raise notes.Forbidden('This file is not yours to open')
+    if row['mime'] not in MARKABLE:
+        raise ValueError('Only photos and PDFs can be marked up')
+    return row, source
+
+
+def marked(person: Person, att_id: str) -> Dict:
+    """What a photo or PDF is marked up from, and its marks: what the editor opens to change them."""
+    row, source = _markable(person, att_id)
+    found = {'id': row['id'], 'source_id': source['id'], 'mime': source['mime'],
+             'marks': json.loads(row['markup']) if row['source_id'] and row['markup'] else []}
+    if source['mime'] in PREVIEW_TYPES:
+        found['pages'] = pdfmarks.pages(bytes(source['data']))
+    return found
+
+
+def page_picture(person: Person, att_id: str, index: int) -> bytes:
+    """A page of the PDF a marked-up PDF is made from, as a PNG for the editor to draw on."""
+    _, source = _markable(person, att_id)
+    if source['mime'] not in PREVIEW_TYPES:
+        raise ValueError('Only a PDF has pages')
+    return pdfmarks.render(bytes(source['data']), index)
 
 
 def mark_up(person: Person, att_id: str, picture: bytes, marks) -> Dict:
     """
-    Keep a photo marked up: `picture` is it with the marks drawn on (the page
-    draws it), a new attachment of the note, made from the original photo.
-    Marked up again, the earlier marked-up picture leaves the note's list.
+    Keep a photo or PDF marked up, as a new attachment of the note made from the
+    original. A photo's `picture` is it with the marks drawn on (the page draws
+    it); a PDF's marks are drawn into a copy of it here. Marked up again, the
+    earlier marked-up one leaves the note's list.
     """
-    marks = _marks(marks)
+    row, source_row = _markable(person, att_id, edit=True)
+    pdf = source_row['mime'] in PREVIEW_TYPES
+    if pdf:
+        original = bytes(source_row['data'])
+        marks = _marks(marks, pages=len(pdfmarks.pages(original)))
+        picture = pdfmarks.stamp(original, marks)
+        if len(picture) > MAX_BYTES:
+            raise ValueError(f'The marked-up PDF would be over {MAX_BYTES // (1024 * 1024)} MB')
+        mime, ending = 'application/pdf', 'pdf'
+    else:
+        marks = _marks(marks)
+        if not picture or len(picture) > MAX_BYTES:
+            raise ValueError(f'The marked-up picture must be under {MAX_BYTES // (1024 * 1024)} MB')
+        mime = _sniff(picture, 'marked.png')
+        if mime not in ('image/png', 'image/jpeg'):
+            raise ValueError('The marked-up picture must be a PNG or JPEG')
+        ending = 'png' if mime == 'image/png' else 'jpg'
+    source = source_row['id']
     with connect() as conn:
-        row = conn.execute('SELECT * FROM attachments WHERE id = ?', (att_id,)).fetchone()
-        if row is None:
-            raise notes.NotFound('No such file')
-        note = notes._row(conn, row['note_id'])
-    if not notes.can_edit(person, note):
-        raise notes.Forbidden('You cannot change the photos of this note')
-    if row['mime'] not in INLINE_TYPES:
-        raise ValueError('Only photos can be marked up')
-    if not picture or len(picture) > MAX_BYTES:
-        raise ValueError(f'The marked-up picture must be under {MAX_BYTES // (1024 * 1024)} MB')
-    mime = _sniff(picture, 'marked.png')
-    if mime not in ('image/png', 'image/jpeg'):
-        raise ValueError('The marked-up picture must be a PNG or JPEG')
-    source = row['source_id'] or row['id']
-    with connect() as conn:
-        original = conn.execute('SELECT filename FROM attachments WHERE id = ?', (source,)).fetchone()
-        stem = (original['filename'] if original else row['filename']).rsplit('.', 1)[0]
-        name = _clean_name(f"{stem} (marked up).{'png' if mime == 'image/png' else 'jpg'}")
+        stem = source_row['filename'].rsplit('.', 1)[0]
+        name = _clean_name(f"{stem} (marked up).{ending}")
         new_id = content_mod.new_id() + content_mod.new_id()
         conn.execute('INSERT INTO attachments (id, note_id, filename, mime, size, sha256, data, created_by, '
                      'source_id, markup) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                      (new_id, row['note_id'], name, mime, len(picture), hashlib.sha256(picture).hexdigest(),
                       picture, person.username, source, json.dumps(marks)))
         if row['source_id']:
-            # The marked-up picture it replaces: off the list, kept for the history.
+            # The marked-up one it replaces: off the list, kept for the history.
             conn.execute('UPDATE attachments SET deleted_at = CURRENT_TIMESTAMP, deleted_by = ? '
                          'WHERE id = ? AND deleted_at IS NULL', (person.username, row['id']))
         return next(a for a in listed(conn, row['note_id']) if a['id'] == new_id)
