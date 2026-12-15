@@ -5,6 +5,18 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.53.0] - 2026-12-15
+### Fixed
+- **A relation to a protocol puts the protocol on the page**: adding a `~usesProtocol` (or any other) relation
+  to a protocol under + label now also places a copy of the protocol on the page, with its steps and tables to
+  fill in and its waste disposal joined to the page's, as Add: Protocol… does. Before, only the relation was
+  added. A protocol already on the page is not copied a second time. Naming the relation usesProtocol offers the protocol library to choose from, favourites first.
+- **Adding to a protocol on a page**: Add something below this block, beside a box inside a protocol (or a task,
+  or a MoClo reaction) on a page, puts the new text, table, steps or photo inside it, just below that box. Before,
+  it went into the page outside the protocol, at the wrong place, and the protocol box showed the whole page until
+  it was opened again. Attach…, Seed…, Stock… and Plasmid… used from there now add a box of their own where you
+  chose, instead of joining the last text of the page.
+
 ## [0.52.0] - 2026-12-14
 ### Fixed
 - **LibreOffice and RTF files open in the notebook**: an OpenDocument text, spreadsheet or presentation (.odt,

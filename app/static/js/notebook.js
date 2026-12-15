@@ -819,7 +819,8 @@ const Blocks = {
         // added at the foot of the page and walked up with ↑, which is the
         // hassle on a protocol whose tables you want to keep in place: adding
         // a paragraph between two tables meant a click per table to get past
-        // them. Same bar, same things to add, placed where you are.
+        // them. Same bar, same things to add, placed where you are: inside a protocol (or any other box of
+        // boxes) when this block is in one, so a protocol on a page can take more text, tables and so on.
         el('button', {
           class: 'icon-btn', title: 'Add something below this block',
           onclick: () => {
@@ -829,7 +830,7 @@ const Blocks = {
               wide: true,
               build: (body, done) => {
                 close = done;
-                body.append(App.insertBar(App.note, container, ctx, index + 1, () => close()));
+                body.append(App.insertBar(App.note, container, ctx, index + 1, () => close(), list));
               },
               buttons: [{ label: 'Cancel', kind: 'secondary' }],
             });
@@ -3897,28 +3898,58 @@ const App = {
     if (where) where.textContent = here ? 'Add below the highlighted box:' : 'Add:';
   },
 
-  insertBar(note, blocks, ctx, at = null, done = null) {
-    const add = (block) => {
-      // From the bar under the page: straight after the box being worked in, when there is one.
-      const current = at === null && this._current && blocks === this._blocks?.blocks
-        ? note.content.findIndex((b) => b.id === this._current) : -1;
-      if (current >= 0) {
-        note.content.splice(current + 1, 0, block);
-        this._current = block.id;
-      } else if (at === null) {
-        // Above the waste disposal box, which stays at the foot of the page.
-        const foot = note.content.findIndex(isDisposalBox);
-        if (foot >= 0) note.content.splice(foot, 0, block); else note.content.push(block);
-      } else {
-        note.content.splice(Math.min(at, note.content.length), 0, block);
-      }
-      Blocks.renderList(note.content, blocks, ctx);
+  /**
+   * Put `block` into the page: at index `at`, or (at null) straight after the box being worked in, else
+   * above the waste disposal box at the foot. Drawn again and saved; what has not been saved yet stays.
+   * `list` is the list of boxes `blocks` shows: the page's own, or the boxes inside a protocol on it.
+   */
+  placeBlock(note, blocks, ctx, block, at = null, done = null, list = note.content) {
+    if (list !== note.content) {
+      list.splice(Math.min(at ?? list.length, list.length), 0, block);
+      Blocks.renderList(list, blocks, ctx);
       this.changed();
       const added = blocks.querySelector(`[data-block="${block.id}"]`);
       added?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       added?.querySelector('.text-block, input')?.focus();
       done?.();
-    };
+      return;
+    }
+    // From the bar under the page: straight after the box being worked in, when there is one.
+    const current = at === null && this._current && blocks === this._blocks?.blocks
+      ? note.content.findIndex((b) => b.id === this._current) : -1;
+    if (current >= 0) {
+      note.content.splice(current + 1, 0, block);
+      this._current = block.id;
+    } else if (at === null) {
+      // Above the waste disposal box, which stays at the foot of the page.
+      const foot = note.content.findIndex(isDisposalBox);
+      if (foot >= 0) note.content.splice(foot, 0, block); else note.content.push(block);
+    } else {
+      note.content.splice(Math.min(at, note.content.length), 0, block);
+    }
+    Blocks.renderList(note.content, blocks, ctx);
+    this.changed();
+    const added = blocks.querySelector(`[data-block="${block.id}"]`);
+    added?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    added?.querySelector('.text-block, input')?.focus();
+    done?.();
+  },
+
+  /**
+   * A copy of a library protocol, with its steps and tables to fill in, put into the page with `add`;
+   * the chemicals it uses, and how to get rid of them, join the page's waste disposal box.
+   */
+  async addProtocol(protocolId, add, note = this.note) {
+    const { section } = await api('GET', `/protocols/${protocolId}/snapshot`);
+    if (this.note !== note) return;           // another page was opened while it came: leave both pages be
+    const disposal = section.disposal;
+    delete section.disposal;
+    add(section);
+    if (disposal) this.mergeDisposal(disposal);
+  },
+
+  insertBar(note, blocks, ctx, at = null, done = null, list = note.content) {
+    const add = (block) => this.placeBlock(note, blocks, ctx, block, at, done, list);
     // On a meeting's page a point or an item of the agenda goes with the agenda: before the attendance list.
     const withAgenda = (block) => {
       const at = note.type === 'meeting' ? note.content.findIndex((b) => b.type === 'steps' && b.title === 'Attendance') : -1;
@@ -3973,14 +4004,7 @@ const App = {
         onclick: async () => {
         const protocol = await pickProtocol();
         if (!protocol) return;
-        try {
-          const { section } = await api('GET', `/protocols/${protocol.id}/snapshot`);
-          const disposal = section.disposal;
-          delete section.disposal;
-          add(section);
-          // The chemicals it uses, and how to get rid of them, join the page's waste disposal box.
-          if (disposal) this.mergeDisposal(disposal);
-        } catch (err) { toast(err.message, 'error'); }
+        try { await this.addProtocol(protocol.id, add); } catch (err) { toast(err.message, 'error'); }
       } }, glyph('protocol'), ' Protocol…') : null,
       el('button', { class: 'btn btn-secondary btn-sm',
         title: 'A Golden Gate assembly you saved to your dashboard in the MoClo Library Tool, put on this page as its reaction',
@@ -3994,7 +4018,7 @@ const App = {
           const added = await this.upload(note, files);
           if (!added.length) return;
           const html = added.map(attachmentHtml).join('');
-          const last = note.content[note.content.length - 1];
+          const last = at === null ? note.content[note.content.length - 1] : null;   // below a chosen box: a box of its own
           if (last && last.type === 'text' && (last.html || '').trim()) {
             last.html = `${last.html}${html}`;
             Blocks.renderList(note.content, blocks, ctx);
@@ -4010,7 +4034,7 @@ const App = {
         try { s = await pickSeed(); } catch (err) { toast(err.message, 'error'); return; }
         if (!s) return;
         const html = `<a data-seed="${s.code}">${s.label.replace(/[<>&"]/g, (ch) => `&#${ch.charCodeAt(0)};`)}</a>`;
-        const last = note.content[note.content.length - 1];
+        const last = at === null ? note.content[note.content.length - 1] : null;
         if (last && last.type === 'text') {
           last.html = `${last.html || ''}${/<\/p>\s*$/.test(last.html || '') ? `<p>${html}</p>` : ` ${html}`}`;
           Blocks.renderList(note.content, blocks, ctx);
@@ -4022,7 +4046,7 @@ const App = {
         try { s = await pickStock(); } catch (err) { toast(err.message, 'error'); return; }
         if (!s) return;
         const html = `<a data-stock="${s.code}">${s.label.replace(/[<>&"]/g, (ch) => `&#${ch.charCodeAt(0)};`)}</a>`;
-        const last = note.content.filter((b) => !isDisposalBox(b)).pop();
+        const last = at === null ? note.content.filter((b) => !isDisposalBox(b)).pop() : null;
         if (last && last.type === 'text') {
           last.html = `${last.html || ''}${/<\/p>\s*$/.test(last.html || '') ? `<p>${html}</p>` : ` ${html}`}`;
           Blocks.renderList(note.content, blocks, ctx);
@@ -4035,7 +4059,7 @@ const App = {
         const p = await pickPlasmid();
         if (!p) return;
         const link = `<a data-plasmid="${p.id}">${p.name.replace(/[<>&"]/g, (ch) => `&#${ch.charCodeAt(0)};`)}</a>`;
-        const last = note.content[note.content.length - 1];
+        const last = at === null ? note.content[note.content.length - 1] : null;
         if (last && last.type === 'text') {
           last.html = `${last.html || ''}${/<\/p>\s*$/.test(last.html || '') ? `<p>${link}</p>` : ` ${link}`}`;
           Blocks.renderList(note.content, blocks, ctx);
@@ -4360,7 +4384,8 @@ const App = {
       title: 'Add a label or relation',
       build: (body) => body.append(
         el('p', { class: 'hint' }, 'A label tags the page (#project=GFP); a relation points at another note (~usesProtocol → a protocol). ',
-          'Labels can be searched for and make pages easy to group.'),
+          'Labels can be searched for and make pages easy to group.',
+          note.space !== 'library' ? ' A relation to a protocol also puts a copy of it on the page, to fill in.' : ''),
         el('div', { class: 'form-row' },
           el('select', { id: 'attrType' }, el('option', { value: 'label' }, '# label'), el('option', { value: 'relation' }, '~ relation')),
           el('input', { type: 'text', id: 'attrName', placeholder: 'name, e.g. project' }),
@@ -4369,18 +4394,31 @@ const App = {
         label: 'Add',
         onClick: async ({ body }) => {
           const type = body.querySelector('#attrType').value;
+          const name = body.querySelector('#attrName').value;
           let value = body.querySelector('#attrValue').value;
           if (type === 'relation') {
-            const target = await pickNote([], 'Relation to which note?');
+            // ~usesProtocol: chosen from the protocol library, favourites first.
+            const target = /^~?usesProtocol$/i.test(name.trim())
+              ? await pickProtocol() : await pickNote([], 'Relation to which note?');
             if (!target) return false;
             value = target.id;
           }
-          const { attribute } = await api('POST', `/notes/${note.id}/attributes`, {
-            type, name: body.querySelector('#attrName').value, value,
-          });
-          if (type === 'relation') attribute.target_title = (await api('GET', `/notes/${value}`)).note.title;
+          const { attribute } = await api('POST', `/notes/${note.id}/attributes`, { type, name, value });
+          const target = type === 'relation' ? (await api('GET', `/notes/${value}`)).note : null;
+          if (target) attribute.target_title = target.title;
           note.attributes.push(attribute);
           bar.replaceWith(this.attributeBar(note));
+          // A relation to a protocol puts the protocol itself into the page as well, as Add: Protocol… does:
+          // only on a page that can take one (not in the library) and is open to be worked on here.
+          // Not again if a copy of it is on the page already (put there with Add: Protocol…, say).
+          const onPage = (list) => (list || []).some((b) => (b.source?.kind === 'protocol' && b.source.id === target.id)
+            || onPage(b.blocks));
+          if (target?.type === 'protocol' && note.space !== 'library' && note.can_edit
+              && this.note === note && this._blocks?.ctx.editable && !onPage(note.content)) {
+            const { blocks, ctx } = this._blocks;
+            try { await this.addProtocol(target.id, (section) => this.placeBlock(note, blocks, ctx, section), note); }
+            catch (err) { toast(err.message, 'error'); }
+          }
           return true;
         },
       }],

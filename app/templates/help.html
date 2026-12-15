@@ -381,9 +381,12 @@
         <ol class="steps">
             <li>Write a protocol as a page in the library, with its steps and tables.</li>
             <li>In a day page, <b>Add: Protocol…</b> and choose it. A copy of it is placed in the day, marked
-                with the version it came from.</li>
+                with the version it came from. Adding a <code>~usesProtocol</code> relation to it under
+                <a href="#labels">+ label</a> does the same, and keeps the relation too.</li>
             <li>Tick its steps and fill in its <i>fill in on the day</i> cells as you work. What you write stays
-                in the day; the library's protocol is untouched.</li>
+                in the day; the library's protocol is untouched. To add your own text, a table, a photo or anything
+                else inside the copy, use <b><img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/add.svg" alt=""></b>
+                (Add something below this block) beside any box in it: what you add goes into the protocol, just below that box.</li>
             <li>Improving the protocol later does not change the days that already used it.</li>
         </ol>
         <p>On a protocol, <b><img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/add.svg" alt=""> Add to page…</b> (also in the library list) asks where to put it. <b>Add to
@@ -401,6 +404,11 @@
            <code>#project=GFP</code> or <code>#strain=GV3101</code>. Searching <code>#project=GFP</code> then finds
            every page of that project whatever day it is filed under. Days, months and years carry their own
            label with their date.</p>
+        <p>A <b>relation</b> (<code>~ relation</code> in the same box) points the page at another note, say
+           <code>~usesProtocol</code> to a protocol; it links to that note from the page. A relation to a protocol
+           also puts a copy of the protocol on the page, as <b>Add: Protocol…</b> does, with its steps and tables
+           to fill in and its waste disposal joined to the page's. Name it <code>usesProtocol</code> to choose
+           from the protocol library.</p>
     </section>
 
     <section id="sharing">
