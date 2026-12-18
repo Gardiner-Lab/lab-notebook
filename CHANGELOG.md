@@ -4,6 +4,55 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
+### Added
+- **RSpace sync**: a notebook and its owner's own RSpace account kept in step, both ways (⋯ › RSpace sync…).
+  Pages become documents in folders like the notebook's, under one folder "Trellis"; documents become pages
+  in folders like RSpace's, under one page "RSpace"; photos and files go to and from RSpace's Gallery. A
+  change on one side is a new version on the other; a change on both is a conflict the page shows, to keep
+  Trellis's or RSpace's. A page with active tables, ticked steps, protocols or links to plasmids and stocks
+  is written to RSpace with its numbers worked out, and a change made to it there is never taken over on
+  its own; likewise an RSpace form, sketch or chemical structure is never written over from here. Nothing
+  is deleted on either side on the other's say-so: a document deleted in RSpace holds its page, and a page
+  deleted here leaves its document until its owner chooses (RSpace's API cannot bring a document back). A
+  signed document is never written to. The connection is the person's own, made through Lab Stocks (which
+  needs the version that keeps RSpace connections); a lab's connection is never used for a notebook. Run
+  end to end against a local RSpace 2.29.1 (`tests/test_rspace_live.py`), not yet against a hosted one.
+  New settings: `RSPACE_HOSTS`, `RSPACE_INTERVAL`, `RSPACE_HOURLY`, `RSPACE_DAILY`, `RSPACE_SYNC`. See the
+  README, under RSpace.
+- **RSpace sync, nothing here twice.** A lab moving from eLabJournal to RSpace has much in RSpace that is in
+  Trellis already. Everything in RSpace still comes in, but a document that is a page already here (it names
+  its page in its "Trellis page: …" line, or has the same title and the same words, capitals, spacing and
+  formatting aside) is linked to that page instead of copied, with nothing changed on either side. One that
+  only may be (the title of exactly one of your pages, or of a library protocol you can edit, such as one
+  imported from eLab, but other words; or several pages or documents that fit) is held: listed in RSpace
+  sync… as "may already be here", naming the page, to say **Same page — link them** (a conflict then decides
+  whose text is kept; nothing is written over on its own) or **Different — bring it in**. Linking comes before
+  bringing in within a round; a page a held document may be is not sent to RSpace as a second document
+  meanwhile; a deleted page or document is never one of the two. What is held and decided is kept in a new
+  table, `rspace_held`. A library protocol is never linked (the library is not kept in step): saying it is
+  the same leaves the document out. A document with the title of a page written here that already has its
+  document (sent earlier; the same note then reached RSpace again, from eLab say) is not brought in by itself
+  either: with the same words it is left in RSpace only and counted, with other words it is held, to say "It
+  is the same — leave it in RSpace only" or "Different — bring it in". A page that came in from RSpace does
+  not hold back another RSpace document of its title. Before this, such a document became a second page under "RSpace" and
+  the page a second document under "Trellis".
+- **RSpace sync** is reached from the left-hand side (under Today) and from an empty notebook, not only from
+  a page's ⋯ menu.
+- A conflict shows the page and its document side by side, what differs marked, with who changed each last
+  and when, above **Keep Trellis's** / **Keep RSpace's**.
+- The RSpace sync dialog says what it is doing (checking the key, saving, then how far the round is: documents
+  checked, linked, brought in, pages sent), with its buttons quiet meanwhile and errors left where they
+  happened; the conflict and "may already be here" buttons answer at once too. The status counts what was
+  linked to pages already here, brought in, and is waiting for you to say.
+- What a person is waiting for (their folders, the two sides of a conflict) no longer queues behind a round's
+  three seconds between requests; no more than five requests are made in any fifteen seconds, as before, and
+  it counts toward the same hourly and daily allowance.
+
+### Fixed
+- RSpace's answer to a refused request is said in a plain sentence (its `errors`, else its `message`), on the
+  badge, the page, and in the dialog: never its JSON.
+- The RSpace sync and eLabJournal dialogs' buttons, waits and errors are styled like the rest of the notebook
+  (`btn-group`, `spin` and `alert-error` had no styles).
 
 ## [0.53.0] - 2026-12-15
 ### Fixed

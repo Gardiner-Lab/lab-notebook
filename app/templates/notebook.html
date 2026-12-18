@@ -66,6 +66,7 @@
             </div>
             <div class="day-bar meet-bar">
                 <button class="btn btn-secondary btn-sm" id="btnMeetings" title="Meetings: set one up, once or repeating, and invite people; each gets a page under its day"><img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/people.svg" alt=""> Meetings</button>
+                <button class="btn btn-secondary btn-sm" id="btnRspace" title="RSpace sync: keep your notebook and your own RSpace account in step, both ways; connect, choose what is synced, and see how it stands"><img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/refresh.svg" alt=""> RSpace sync…</button>
             </div>
             <div class="tree" id="treeMine"></div>
         </section>
@@ -94,6 +95,8 @@
             <p>Press <b>Today</b> for today's page, or open a page or protocol on the left.</p>
             <p class="hint">New here? <a href="{{ request.script_root }}/help">How to use the Lab Notebook</a>
                &mdash; days, tables, protocols and links to plasmids, stocks and seeds.</p>
+            <p class="hint">Also write in RSpace? <a href="#" id="emptyRspace">Keep your notebook and your RSpace account in step</a>
+               (<b>RSpace sync…</b>, on the left).</p>
         </div>
         <article class="note" id="note" hidden></article>
         <section class="library" id="library" hidden></section>
