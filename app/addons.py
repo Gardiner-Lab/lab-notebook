@@ -232,8 +232,9 @@ def _fallback_reference(csl: dict) -> str:
         pieces.append(escape(title))
     if container:
         pieces.append(f'<i>{escape(container)}</i>')
-    # A journal's abbreviation ends in its own full stop: no second one.
-    return '. '.join(p.rstrip('.') for p in pieces) + ('.' if pieces else '')
+    # A journal's abbreviation ends in its own full stop: no second one, inside or after the italics.
+    pieces = [re.sub(r'\.(</i>)?$', r'\1', p) for p in pieces]
+    return '. '.join(pieces) + ('.' if pieces else '')
 
 
 def _citations(raw) -> List[dict]:

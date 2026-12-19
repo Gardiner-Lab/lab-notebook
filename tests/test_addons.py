@@ -269,7 +269,7 @@ def test_a_note_keeps_no_broken_pictures_or_dead_links_and_a_built_reference_has
         'note': '<p>See <img data-attachment-key="ABC"> and <a href="javascript:alert(1)">this</a>.</p>'}])
     result = send(addon('ana'), entry).get_json()
     html = as_user('ana').get(f"/api/notes/{result['page']}").get_json()['note']['content'][-1]['blocks'][0]['html']
-    assert '<i>J. Exp. Bot.</i>.' in html and 'Bot.</i>..' not in html
+    assert '<i>J. Exp. Bot</i>.' in html and 'Bot.</i>.' not in html
     assert '<img' not in html and '[picture in Zotero]' in html
     assert 'and this.' in html and 'javascript' not in html
     assert [f['name'] for f in result['files']] == ['references-lee.json']
