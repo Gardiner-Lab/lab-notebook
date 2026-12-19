@@ -691,3 +691,31 @@ def test_formatting_in_steps_and_cells_reaches_the_exports(as_user):
     reagent = next(c for c in cells if c.text.strip() == 'Buffer')
     assert any(r.italic for p in reagent.paragraphs for r in p.runs), 'the cell keeps its italic'
     assert next(c for c in cells if c.text.strip() == '2'), 'a formatted number still reads as its number'
+
+
+def test_citations_and_the_references_box_are_kept_and_exported(as_user):
+    """The Cite button's citations (span.cite) and the page's References box: saved as written, and in the PDF."""
+    from pypdf import PdfReader
+    ana = as_user('ana')
+    day = ana.post('/api/days', json={'date': '2026-10-18'}).get_json()['note']
+    content = [
+        {'type': 'text', 'html': '<p>Growth peaks at the end of the night '
+                                 '<span class="cite" data-cite="1-ABCD2345 1-EFGH6789" contenteditable="false" '
+                                 'onclick="x()">(Smith et al. 2024; Jones 2019)</span>.</p>'},
+        {'type': 'steps', 'title': 'Do', 'items': [{'html': 'As in <span class="cite" data-cite="1-ABCD2345">(Smith et al. 2024)</span>'}]},
+        {'type': 'section', 'title': 'References', 'source': {'kind': 'references'},
+         'blocks': [{'type': 'text', 'html': '<p><span class="ref" data-cite="1-ABCD2345">Smith, J. (2024). Leaf growth. '
+                                             '<i>Plant J.</i> <a href="https://doi.org/10.1/x">https://doi.org/10.1/x</a></span></p>'
+                                             '<p><span class="ref" data-cite="1-EFGH6789">Jones, A. (2019). <i>Plants</i>.</span></p>'}]},
+    ]
+    saved = ana.put(f"/api/notes/{day['id']}", json={'content': content}).get_json()['note']
+    text, steps, refs = saved['content']
+    assert '<span class="cite" data-cite="1-ABCD2345 1-EFGH6789">(Smith et al. 2024; Jones 2019)</span>' in text['html']
+    assert 'contenteditable' not in text['html'] and 'onclick' not in text['html']
+    assert 'data-cite="1-ABCD2345"' in steps['items'][0]['html']
+    assert refs['source']['kind'] == 'references'
+    assert refs['blocks'][0]['html'].count('class="ref"') == 2
+    _, _, got = _export(ana, day['id'])
+    pdf = '\n'.join(p.extract_text() for p in PdfReader(io.BytesIO(got.data)).pages)
+    assert '(Smith et al. 2024; Jones 2019)' in pdf
+    assert 'References' in pdf and 'The papers cited on this page, from Zotero' in pdf and 'Leaf growth' in pdf

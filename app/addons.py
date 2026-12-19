@@ -23,7 +23,18 @@ statistics run - with its files and where it came from:
                {"name": "chart.R", "role": "code"}, {"name": "log.txt", "role": "log"}]}
 
 sent as the form field `entry`, with each file as a `file` part named as in
-"files". It becomes a section at the end of the page, headed with where it
+"files".
+
+An entry can also carry citations (Zotero sends these), each as its reference
+manager formats it, with the item's data as CSL-JSON, a link and the person's
+notes on it:
+
+     "citations": [{"html": "Smith, J. (2024). <i>Leaf growth at night</i>. ...",
+                    "csl": {"type": "article-journal", "title": "...", "DOI": "10.1/x", ...},
+                    "url": "https://doi.org/10.1/x", "note": "<p>Notes on it</p>"}]
+
+They are listed in the section, in that order, and their CSL-JSON is kept as
+references.json beside them, which any reference manager imports. It becomes a section at the end of the page, headed with where it
 came from, showing its figures and video, where the full data is kept (the
 path, and the computer it is on: the data itself stays there), and its files;
 and a "How this was made" page under it with the program, the command, the
@@ -37,7 +48,7 @@ from datetime import date, datetime
 from html import escape
 from typing import Dict, List, Optional
 
-from app import attachments, notes, people
+from app import attachments, dates, notes, people
 from app import content as content_mod
 from app.people import Person
 
@@ -47,6 +58,9 @@ MAX_FILES = 12
 MAX_VIDEO_BYTES = int(os.environ.get('ADDON_MAX_VIDEO_MB', '25')) * 1024 * 1024
 MAX_CODE_CHARS = 60_000
 MAX_PARAMETERS_CHARS = 20_000
+MAX_CITATIONS = 50
+MAX_CSL_CHARS = 20_000
+MAX_NOTE_CHARS = 20_000
 # Pages an add-on may put something on: a day or a page of the person's (or one shared with them to work on).
 TARGET_TYPES = ('day', 'page')
 
@@ -78,10 +92,11 @@ def targets(person: Person, query: str = '') -> dict:
     """
     words = [w.lower() for w in (query or '').split()][:8]
     found = notes.search(person, '', list(TARGET_TYPES), limit=200, editable=True)
+    today = dates.day_title(date.today())          # offered first already, as today's page
     pages = [{'id': n['id'], 'title': n['title'], 'type': n['type'], 'where': n['where'],
               'updated_at': n['updated_at']}
              for n in found if all(w in n['title'].lower() for w in words)
-             and not n['title'].startswith(HOW_MADE)][:25]       # an entry's own "How this was made" page is no place for another
+             and not n['title'].startswith(HOW_MADE) and not (n['type'] == 'day' and n['title'] == today)][:25]       # an entry's own "How this was made" page is no place for another
     return {'today': {'date': date.today().isoformat()}, 'pages': pages}
 
 
@@ -138,6 +153,18 @@ def _data_line(data: dict) -> str:
     return '<p>' + ''.join(parts) + '</p>'
 
 
+def _local_time(value) -> str:
+    """An ISO time as the lab reads it (19-12-2026 19:57, its own time zone); as sent when it is not one."""
+    text = _text(value, 40)
+    try:
+        when = datetime.fromisoformat(text.replace('Z', '+00:00'))
+    except ValueError:
+        return text
+    if when.tzinfo is not None:
+        when = when.astimezone()
+    return when.strftime('%d-%m-%Y %H:%M')
+
+
 def _how_made_page(title: str, made_with: dict, data_line: str, code: List[dict], logs: List[dict],
                    addon: str) -> List[dict]:
     """The "How this was made" page: the program, the command, the settings and the code."""
@@ -148,7 +175,7 @@ def _how_made_page(title: str, made_with: dict, data_line: str, code: List[dict]
         version = _text(made_with.get('version'), 40)
         html.append(f'<p><b>Made with:</b> {escape(program)}{" " + escape(version) if version else ""}</p>')
     if made_with.get('made_at'):
-        html.append(f'<p><b>Made on:</b> {escape(_text(made_with["made_at"], 40))}</p>')
+        html.append(f'<p><b>Made on:</b> {escape(_local_time(made_with["made_at"]))}</p>')
     if data_line:
         html.append(data_line)
     if made_with.get('command'):
@@ -179,12 +206,100 @@ def _how_made_page(title: str, made_with: dict, data_line: str, code: List[dict]
     return [{'type': 'text', 'html': ''.join(html)}]
 
 
+def _url(value) -> str:
+    url = _text(value, 1000)
+    return url if re.match(r'^https?://[^\s<>"]+$', url) else ''
+
+
+def _fallback_reference(csl: dict) -> str:
+    """A reference from CSL-JSON alone, when none came formatted: Authors (year). Title. Journal."""
+    names = []
+    for a in (csl.get('author') or [])[:6]:
+        if isinstance(a, dict):
+            names.append(_text(a.get('literal') or ', '.join(filter(None, [a.get('family'), a.get('given')])), 100))
+    if len(csl.get('author') or []) > 6:
+        names.append('et al.')
+    issued = csl.get('issued') if isinstance(csl.get('issued'), dict) else {}
+    parts = issued.get('date-parts') or [[]]
+    year = parts[0][0] if parts and isinstance(parts[0], list) and parts[0] else ''
+    out = ', '.join(n for n in names if n)
+    if year:
+        out += f' ({escape(str(year))})'
+    title = _text(csl.get('title'), 500)
+    container = _text(csl.get('container-title'), 300)
+    pieces = [escape(out)] if out else []
+    if title:
+        pieces.append(escape(title))
+    if container:
+        pieces.append(f'<i>{escape(container)}</i>')
+    # A journal's abbreviation ends in its own full stop: no second one, inside or after the italics.
+    pieces = [re.sub(r'\.(</i>)?$', r'\1', p) for p in pieces]
+    return '. '.join(pieces) + ('.' if pieces else '')
+
+
+def _citations(raw) -> List[dict]:
+    """The citations of an entry, cleaned: each a formatted reference, its CSL-JSON, a link and notes."""
+    if raw in (None, []):
+        return []
+    if not isinstance(raw, list):
+        raise ValueError('citations must be a list')
+    if len(raw) > MAX_CITATIONS:
+        raise ValueError(f'At most {MAX_CITATIONS} citations in one entry')
+    out = []
+    for c in raw:
+        if not isinstance(c, dict):
+            raise ValueError('Each citation must be an object')
+        csl = c.get('csl') if isinstance(c.get('csl'), dict) else {}
+        if len(json.dumps(csl)) > MAX_CSL_CHARS:
+            raise ValueError('A citation\'s CSL-JSON is too long')
+        html = content_mod.clean_inline(c.get('html'), 4000) or _fallback_reference(csl)
+        if not html:
+            raise ValueError('A citation needs its reference (html) or its data (csl)')
+        doi = _text(csl.get('DOI'), 200)
+        url = _url(c.get('url')) or (f'https://doi.org/{doi}' if re.match(r'^10\.\S+$', doi) else '') or _url(csl.get('URL'))
+        note = content_mod.clean_html(str(c.get('note') or '')[:MAX_NOTE_CHARS]).strip()
+        # A picture in a Zotero note stays in Zotero: an empty one would show as a broken image here.
+        note = re.sub(r'<img(?![^>]*\bdata-attachment=)[^>]*>', '<i>[picture in Zotero]</i>', note)
+        note = re.sub(r'<a(?![^>]*\bhref=)[^>]*>(.*?)</a>', r'\1', note, flags=re.S)       # a link that went nowhere
+        out.append({'html': html, 'csl': csl, 'url': url, 'note': note})
+    return out
+
+
+def _citation_html(citations: List[dict]) -> List[str]:
+    html = []
+    for c in citations:
+        ref, url = c['html'], c['url']
+        anchor = f'<a href="{escape(url)}">{escape(url)}</a>' if url else ''
+        if url and '<a ' not in ref and escape(url) in ref:
+            ref = ref.replace(escape(url), anchor, 1)          # the style printed the link: make it one
+        elif url and '<a ' not in ref:
+            ref = f'{ref} {anchor}'
+        html.append(f'<p>{ref}</p>')
+        if c['note']:
+            html.append(f'<blockquote>{c["note"]}</blockquote>')
+    return html
+
+
 def add_entry(person: Person, addon_id: str, entry, uploads: List[tuple]) -> dict:
     """An entry from an add-on, put at the end of its page (see the top of this file)."""
     if not isinstance(entry, dict):
         raise ValueError('Send the entry as JSON')
     title = _text(entry.get('title')) or 'Untitled'
     files = _files(entry, uploads)
+    citations = _citations(entry.get('citations'))
+    if citations and any(c['csl'] for c in citations):
+        if len(files) >= MAX_FILES:
+            raise ValueError(f'At most {MAX_FILES - 1} files in an entry with citations')
+        # Their data, for a reference manager: CSL-JSON imports into Zotero, Mendeley, EndNote...
+        csl = [dict(c['csl'], id=c['csl'].get('id') or f'ref{i + 1}') for i, c in enumerate(citations) if c['csl']]
+        # Named for what it holds, so several on one page can be told apart.
+        first = csl[0]
+        who = (first.get('author') or [{}])[0] if isinstance(first.get('author'), list) else {}
+        year = ((first.get('issued') or {}).get('date-parts') or [[None]])[0][0] if isinstance(first.get('issued'), dict) else None
+        stem = re.sub(r'[^a-z0-9]+', '-', ' '.join(str(x) for x in [who.get('family') or who.get('literal') or '', year or ''] if x).lower()).strip('-')
+        name = f'references-{stem}.json' if stem else 'references.json'
+        files.append({'name': name, 'data': json.dumps(csl, indent=2, ensure_ascii=False).encode('utf-8'),
+                      'role': 'data', 'caption': ''})
     page_id = _target(person, entry.get('target'))
     addon = addon_name(addon_id)
     if files:
@@ -206,6 +321,7 @@ def add_entry(person: Person, addon_id: str, entry, uploads: List[tuple]) -> dic
     summary = _text(entry.get('summary'), 2000)
     if summary:
         html.append(f'<p>{escape(summary)}</p>')
+    html.extend(_citation_html(citations))
     for f in files:
         if f['role'] not in ('figure', 'video'):
             continue

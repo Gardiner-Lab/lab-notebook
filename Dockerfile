@@ -6,7 +6,7 @@ WORKDIR /app
 # R with ggplot2 works out and draws the charts (app/rplot.py); svglite writes them as SVG.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 \
-        fonts-dejavu-core fonts-noto-color-emoji \
+        fonts-dejavu-core fonts-dejavu-extra fonts-noto-color-emoji \
         r-base-core r-cran-ggplot2 r-cran-svglite r-cran-jsonlite && \
     rm -rf /var/lib/apt/lists/*
 

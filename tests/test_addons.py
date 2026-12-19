@@ -204,3 +204,84 @@ def test_a_page_with_an_entry_exports(addon, as_user):
             assert any(n.endswith('preview.mp4') for n in names) or 'word/document.xml' in names
             xml = zipfile.ZipFile(io.BytesIO(docx)).read('word/document.xml').decode()
             assert 'From Trellis Cam (add-on)' in xml and 'Attachment: preview.mp4' in xml
+
+
+CITED = {
+    'title': 'Two papers on night growth',
+    'target': {'day': '2026-12-19'},
+    'summary': 'Background for the leaf-area experiment.',
+    'citations': [
+        {'html': '<div class="csl-entry">Smith, J. (2024). <i>Leaf growth at night</i>. Plant Journal. '
+                 'https://doi.org/10.1/leaf<script>alert(1)</script></div>',
+         'csl': {'id': 'ABCD1234', 'type': 'article-journal', 'title': 'Leaf growth at night', 'DOI': '10.1/leaf',
+                 'author': [{'family': 'Smith', 'given': 'J.'}], 'issued': {'date-parts': [[2024]]}},
+         'note': '<p>Uses <b>the same</b> lights as ours.</p><img src=x onerror=alert(1)>'},
+        {'csl': {'type': 'book', 'title': 'Plants in the dark', 'container-title': 'Botany series',
+                 'author': [{'family': 'Jones', 'given': 'A.'}, {'literal': 'The Night Lab'}],
+                 'issued': {'date-parts': [[2019, 5]]}, 'URL': 'https://example.org/dark'}},
+    ],
+}
+
+
+def test_citations_are_listed_with_their_links_notes_and_data(addon, as_user):
+    result = send(addon('ana'), CITED).get_json()
+    ana = as_user('ana')
+    page = ana.get(f"/api/notes/{result['page']}").get_json()['note']
+    section = page['content'][-1]
+    html = section['blocks'][0]['html']
+    assert section['title'] == 'Two papers on night growth'
+    assert '<i>Leaf growth at night</i>' in html and 'script' not in html and 'onerror' not in html
+    # The link the style printed becomes a link; a reference without one gets its own.
+    assert '<a href="https://doi.org/10.1/leaf"' in html and html.count('https://doi.org/10.1/leaf') == 2
+    assert 'Jones, A., The Night Lab (2019). Plants in the dark. <i>Botany series</i>.' in html
+    assert '<a href="https://example.org/dark"' in html
+    assert '<blockquote><p>Uses <b>the same</b> lights as ours.</p>' in html
+    assert result['how_made'] is None
+    names = {f['name']: f['id'] for f in result['files']}
+    assert list(names) == ['references-smith-2024.json']
+    data = json.loads(ana.get(f"/api/attachments/{names['references-smith-2024.json']}").data)
+    assert [r['title'] for r in data] == ['Leaf growth at night', 'Plants in the dark']
+    assert [r['id'] for r in data] == ['ABCD1234', 'ref2']
+
+
+@pytest.mark.parametrize('citations,message', [
+    ('Smith 2024', 'must be a list'),
+    (['Smith 2024'], 'must be an object'),
+    ([{}], 'needs its reference'),
+    ([{'csl': {'title': 'x'}}] * 51, 'At most 50'),
+    ([{'csl': {'title': 'x' * 30_000}}], 'too long'),
+])
+def test_citations_that_are_not_are_refused(addon, citations, message):
+    r = send(addon('ana'), dict(CITED, citations=citations))
+    assert r.status_code == 400 and message in r.get_json()['error']
+
+
+def test_a_citation_link_must_be_a_web_link(addon, as_user):
+    entry = dict(CITED, citations=[{'html': 'A paper', 'url': 'javascript:alert(1)'}])
+    result = send(addon('ana'), entry).get_json()
+    html = as_user('ana').get(f"/api/notes/{result['page']}").get_json()['note']['content'][-1]['blocks'][0]['html']
+    assert 'javascript' not in html and result['files'] == []
+
+
+def test_a_note_keeps_no_broken_pictures_or_dead_links_and_a_built_reference_has_one_full_stop(addon, as_user):
+    entry = dict(CITED, citations=[{
+        'csl': {'title': 'Night growth', 'container-title': 'J. Exp. Bot.', 'author': [{'family': 'Lee'}]},
+        'note': '<p>See <img data-attachment-key="ABC"> and <a href="javascript:alert(1)">this</a>.</p>'}])
+    result = send(addon('ana'), entry).get_json()
+    html = as_user('ana').get(f"/api/notes/{result['page']}").get_json()['note']['content'][-1]['blocks'][0]['html']
+    assert '<i>J. Exp. Bot</i>.' in html and 'Bot.</i>.' not in html
+    assert '<img' not in html and '[picture in Zotero]' in html
+    assert 'and this.' in html and 'javascript' not in html
+    assert [f['name'] for f in result['files']] == ['references-lee.json']
+
+
+def test_made_on_is_in_local_time_and_today_is_offered_once(addon, as_user):
+    from app import dates
+    from datetime import date, datetime, timezone
+    result = send(addon('ana'), ENTRY, [('chart.R', b'x <- 1')]).get_json()
+    how = as_user('ana').get(f"/api/notes/{result['how_made']}").get_json()['note']['content'][0]['html']
+    local = datetime(2026, 12, 19, 14, 2, tzinfo=timezone.utc).astimezone().strftime('%d-%m-%Y %H:%M')
+    assert f'<b>Made on:</b> {local}' in how
+    send(addon('ana'), dict(ENTRY, target={}))           # today's page now exists
+    titles = [p['title'] for p in addon('ana').get('/api/addons/targets').get_json()['pages']]
+    assert dates.day_title(date.today()) not in titles
