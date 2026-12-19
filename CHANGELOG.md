@@ -5,6 +5,11 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- **Citations in add-on entries** (the Zotero plugin sends them): `citations`, each a reference as the
+  person's reference manager formats it, its CSL-JSON, a link and their notes. They are listed in the entry,
+  the printed DOI becomes a link, notes become a quote, and the CSL-JSON is kept beside them as
+  `references.json`. An entry's "How this was made" page is no longer offered as a place for another entry.
+### Added
 - **Add-ons add to the notebook**: a program on someone's own computer, connected to their account on the
   suite's dashboard (Add-ons), can put an entry at the end of a day or one of their pages
   (`POST /api/addons/entries`, app/addons.py). The first is the Trellis Cam desktop app. An entry is a section

@@ -125,6 +125,11 @@ An entry carries its title, where it goes, a summary, where the full data is kep
 `made_at`) and its files, each with a role: `figure`, `video` (a preview, at most 25 MB), `data`, `code`,
 `log` or `other`. `app/addons.py` describes it in full.
 
+An entry can carry `citations` instead of, or beside, files (the Zotero plugin sends them): each
+`{"html": <the reference as formatted>, "csl": <CSL-JSON>, "url": <DOI or web link>, "note": <HTML>}`.
+They are listed in order, the printed link becomes a link, notes become a quote, and their CSL-JSON is
+attached as `references.json`. At most 50 in one entry.
+
 ## RSpace
 
 Someone who also writes in [RSpace](https://www.researchspace.com/) (ResearchSpace's electronic lab
