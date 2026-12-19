@@ -893,3 +893,23 @@ span.task-priority { cursor: default; }
 @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 4s; } }
 .alert-error { background: var(--tt-danger-soft); border-color: #f1c0ba; color: #7a1a12; }
 .meet-bar .btn { white-space: nowrap; }
+
+/* Citing papers from Zotero (the Cite button): a citation in the text, the search box, the References box. */
+.format-bar .cite-btn { display: inline-flex; align-items: center; gap: .25rem; width: auto; padding: 0 .45rem; }
+.format-bar .cite-btn .tt-glyph { width: 14px; height: 14px; }
+span.cite { color: var(--accent, #2f6f4f); cursor: pointer; border-radius: 3px; white-space: nowrap; }
+span.cite:hover { background: rgba(47, 111, 79, .1); }
+.cite-search { width: 100%; font-size: 1rem; padding: .5rem .6rem; box-sizing: border-box; }
+.cite-status { min-height: 1.2em; margin: .4rem 0; }
+.cite-status.bad { color: #c0392b; }
+.cite-results { max-height: 50vh; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.cite-row { display: flex; gap: .6rem; align-items: flex-start; padding: .45rem .5rem; border-radius: 6px; cursor: pointer; }
+.cite-row:hover { background: rgba(0, 0, 0, .04); }
+.cite-row.on { background: rgba(47, 111, 79, .1); }
+.cite-row input { margin-top: .2rem; flex: none; }
+.cite-row-text { display: flex; flex-direction: column; min-width: 0; }
+.cite-row-title { overflow-wrap: anywhere; }
+.cite-chosen { margin: .6rem 0 0; min-height: 1.2em; overflow-wrap: anywhere; }
+span.ref.missing { color: var(--muted); }
+@keyframes ref-lit { from { background: rgba(255, 214, 102, .8); } to { background: transparent; } }
+.ref-lit { animation: ref-lit 2.2s ease-out; border-radius: 4px; }

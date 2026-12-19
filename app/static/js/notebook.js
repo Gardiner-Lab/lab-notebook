@@ -251,9 +251,72 @@ const IMPORTED = {
   'moclo-part': ['part', 'A part from the MoClo Library Tool'],
   // Not imported, but kept up by the page: how to get rid of the chemicals linked on it (App.noteDisposal).
   disposal: ['hazard', 'How and where to get rid of the chemicals on this page, from Lab Stocks'],
+  // Kept up by the page too: the papers cited in it with the Cite button (App.keepReferences).
+  references: ['library', 'The papers cited on this page, from Zotero'],
 };
 /** The waste disposal box at the foot of a page that links chemicals. */
 const isDisposalBox = (b) => !!b && b.type === 'section' && b.source?.kind === 'disposal';
+/** The References box at the foot of a page that cites papers. */
+const isReferencesBox = (b) => !!b && b.type === 'section' && b.source?.kind === 'references';
+
+/**
+ * Zotero on this computer, as Word's Zotero button reaches it: its own web server (the one its browser
+ * connector uses), where the Trellis plugin answers this notebook, and only this one, at /trellis/….
+ * Searching never goes through the suite: the page asks Zotero directly, and only what is cited is saved.
+ */
+const ZoteroHere = {
+  base: 'http://127.0.0.1:23119/trellis',
+  async ask(path, params) {
+    let r;
+    try {
+      r = await fetch(`${this.base}/${path}?${new URLSearchParams(params)}`, { cache: 'no-store', credentials: 'omit' });
+    } catch (err) {
+      // Safari lets no secure page reach a program on the computer over http, Zotero included (Chrome, Edge and
+      // Firefox do, for 127.0.0.1): say so, rather than send people looking for a fault in Zotero.
+      const ua = navigator.userAgent;
+      if (/Safari\//.test(ua) && !/Chrome|Chromium|Edg|Firefox|FxiOS|CriOS|OPR/.test(ua)) {
+        throw new Error('Safari does not let a web page reach programs on this computer, so the Cite button cannot reach '
+          + 'Zotero here. Cite in Chrome, Edge or Firefox; or in Zotero, right-click the papers and choose Send to Trellis notebook….');
+      }
+      throw Object.assign(new Error('Zotero is not answering on this computer. Open Zotero, and check that its Trellis '
+        + 'plugin (0.2 or later) is installed and connected. If the browser asked whether this page may reach apps on '
+        + 'this device, allow it.'), { unreachable: true });
+    }
+    let data = {};
+    try { data = await r.json(); } catch (err) { /* words below */ }
+    if (!r.ok) throw new Error(data.error || `Zotero answered ${r.status}.`);
+    return data;
+  },
+  search(q) { return this.ask('search', { q }); },
+  async cite(keys) { return (await this.ask('cite', { keys: keys.join(' ') })).refs || []; },
+};
+
+/** Zotero's formatted reference as the page keeps it: its letter formatting only, its DOI or URL a link. */
+function referenceHtml(ref) {
+  const doc = new DOMParser().parseFromString(`<div>${ref.html || ''}</div>`, 'text/html');
+  const keep = new Set(['I', 'B', 'EM', 'STRONG', 'SUB', 'SUP', 'SPAN']);
+  const clean = (node) => {
+    for (const child of [...node.childNodes]) {
+      if (child.nodeType === Node.ELEMENT_NODE) {
+        clean(child);
+        if (!keep.has(child.tagName)) { child.replaceWith(...child.childNodes); continue; }
+        for (const a of [...child.attributes]) child.removeAttribute(a.name);
+        if (child.tagName === 'SPAN') child.replaceWith(...child.childNodes);
+      } else if (child.nodeType !== Node.TEXT_NODE) child.remove();
+    }
+  };
+  const root = doc.body.firstChild;
+  clean(root);
+  let html = root.innerHTML.replace(/\s+/g, ' ').trim();
+  const esc = (t) => String(t).replace(/[<>&"]/g, (ch) => `&#${ch.charCodeAt(0)};`);
+  if (!html) html = `${esc(ref.label || '')}. <i>${esc(ref.csl?.title || 'Untitled')}</i>.`;
+  const url = /^https?:\/\/\S+$/.test(ref.url || '') ? ref.url : '';
+  if (url) {
+    const shown = esc(url);
+    html = html.includes(shown) ? html.replace(shown, `<a href="${shown}">${shown}</a>`) : `${html} <a href="${shown}">${shown}</a>`;
+  }
+  return html;
+}
 const ICONS = { notebook: 'notebook', library: 'library', year: 'calendar', month: 'calendar', day: 'calendar', page: 'text', folder: 'folder', protocol: 'protocol', todo: 'steps', meeting: 'people', task: 'cube' };   // glyphs
 const noteGlyph = (type) => glyph(ICONS[type] || 'text');
 const editorLink = (id) => `${NB.editor}/editor?open=${encodeURIComponent(id)}`;
@@ -2016,6 +2079,7 @@ const Blocks = {
       for (const attr of ['src', 'controls', 'preload', 'playsinline', 'class']) video.removeAttribute(attr);
     }
     for (const fallback of copy.querySelectorAll('.video-fallback')) fallback.remove();
+    for (const c of copy.querySelectorAll('span.cite')) { c.removeAttribute('contenteditable'); c.removeAttribute('title'); }
     for (const tab of copy.querySelectorAll('span.tab')) tab.removeAttribute('style');
     return copy.innerHTML;
   },
@@ -2042,6 +2106,12 @@ const Blocks = {
   },
 
   decorateLinks(area) {
+    // A citation is one piece: the cursor goes round it, Backspace takes it out whole. Clicked, its references.
+    for (const c of area.querySelectorAll('span.cite[data-cite]')) {
+      c.contentEditable = 'false';
+      c.title = 'Cited from Zotero: click to see the references at the foot of the page';
+      c.onclick = (e) => { e.preventDefault(); App.showReferences(c.dataset.cite.split(/\s+/)); };
+    }
     for (const a of area.querySelectorAll('a[data-plasmid]')) {
       a.href = editorLink(a.dataset.plasmid);
       a.classList.add('plasmid-link');
@@ -2094,6 +2164,109 @@ const Blocks = {
       a.classList.add('file-link');
       a.title = 'Open (PDFs, Word, PowerPoint, Excel and text files open here; Ctrl-click: in a new tab; other files download)';
     }
+  },
+
+  /**
+   * The Cite button: search the Zotero library on this computer, tick papers, and put "(Smith et al. 2024;
+   * Jones 2019)" at the cursor (after the selection, if text is selected). Their references join the
+   * page's References box.
+   */
+  async citeAt(area, range, sync) {
+    const refs = await this.chooseReferences();
+    if (!refs || !refs.length) { area.focus({ preventScroll: true }); return; }
+    const cite = el('span', { class: 'cite', 'data-cite': refs.map((r) => r.key).join(' ') },
+      `(${refs.map((r) => r.label).join('; ')})`);
+    range.collapse(false);
+    // A space between it and the word before, as one types it.
+    const before = range.startContainer.nodeType === Node.TEXT_NODE ? range.startContainer.textContent.slice(0, range.startOffset) : '';
+    range.insertNode(cite);
+    if (before && !/\s$/.test(before)) cite.before(document.createTextNode(' '));
+    // Something to put the cursor in straight after it, so a comma or full stop typed next goes against it, as in Word.
+    if (!(cite.nextSibling && cite.nextSibling.nodeType === Node.TEXT_NODE)) cite.after(document.createTextNode(''));
+    this.decorateLinks(area);
+    area.focus({ preventScroll: true });
+    const sel = window.getSelection();
+    const caret = document.createRange();
+    caret.setStart(cite.nextSibling, 0);
+    caret.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(caret);
+    sync();
+    App.keepReferences(refs.map((r) => ({ key: r.key, html: referenceHtml(r) })));
+  },
+
+  /** The search box of the Cite button. Gives the chosen papers from Zotero (ZoteroHere.cite), or null. */
+  chooseReferences() {
+    return new Promise((resolve) => {
+      let result = null;
+      const picked = new Map();          // key -> result line, in the order ticked
+      let shown = [];
+      let asked = 0;
+      modal({
+        title: 'Cite from your Zotero library',
+        wide: true,
+        onClose: () => resolve(result),
+        build: (body) => {
+          const input = el('input', { type: 'search', class: 'cite-search', placeholder: 'Search by author, title or year',
+            'aria-label': 'Search your Zotero library', autocomplete: 'off', spellcheck: 'false' });
+          const status = el('p', { class: 'hint cite-status' });
+          const list = el('div', { class: 'cite-results' });
+          const chosen = el('p', { class: 'cite-chosen' });
+          const showChosen = () => {
+            put(chosen, picked.size ? [el('b', {}, 'Citing: '), [...picked.values()].map((r) => r.label).join('; ')] : '');
+          };
+          const draw = () => put(list, ...shown.map((r) => el('label', { class: `cite-row${picked.has(r.key) ? ' on' : ''}` },
+            el('input', { type: 'checkbox', checked: picked.has(r.key), onchange: (e) => {
+              if (e.target.checked) picked.set(r.key, r); else picked.delete(r.key);
+              e.target.closest('.cite-row').classList.toggle('on', e.target.checked);
+              showChosen();
+            } }),
+            el('span', { class: 'cite-row-text' },
+              el('span', { class: 'cite-row-title' }, r.title),
+              el('span', { class: 'hint' }, [r.authors, r.year, r.container].filter(Boolean).join(' · '))))));
+          const run = async () => {
+            const n = ++asked;
+            const q = input.value.trim();
+            status.classList.remove('bad');
+            put(status, q ? 'Searching your Zotero library…' : 'Asking Zotero…');
+            try {
+              const found = await ZoteroHere.search(q);
+              if (n !== asked) return;
+              shown = found.results || [];
+              draw();
+              put(status, !shown.length ? (q ? 'Nothing in your Zotero library matches that.' : 'Your Zotero library has no papers yet.')
+                : `${q ? '' : 'Newest first. '}${found.more ? `The first ${shown.length}: type more to narrow it down.` : ''}`);
+            } catch (err) {
+              if (n !== asked) return;
+              shown = [];
+              draw();
+              status.classList.add('bad');
+              put(status, err.message, err.unreachable ? [' ', el('a', { href: `${location.origin}/suite/help#zotero`, target: '_blank' }, 'How to set it up')] : '');
+            }
+          };
+          let timer = null;
+          input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run, 250); });
+          input.addEventListener('keydown', (e) => {
+            if (e.key !== 'Enter') return;
+            e.preventDefault();
+            // Enter: the papers ticked, or else the first one found.
+            if (!picked.size && shown.length) picked.set(shown[0].key, shown[0]);
+            body.parentElement.querySelector('.modal-foot .btn-primary')?.click();
+          });
+          body.append(input, status, list, chosen);
+          setTimeout(() => input.focus(), 0);
+          run();
+        },
+        buttons: [
+          { label: 'Cancel', kind: 'secondary' },
+          { label: 'Insert citation', onClick: async () => {
+            if (!picked.size) { toast('Tick one or more papers to cite', 'info', 3000); return false; }
+            result = await ZoteroHere.cite([...picked.keys()]);
+            return true;
+          } },
+        ],
+      });
+    });
   },
 
   /** Ask which plasmid or note "@" means, and put a link to it in place of `range`. */
@@ -2310,6 +2483,8 @@ const Blocks = {
         : IMPORTED[src.kind] ? el('span', {}, IMPORTED[src.kind][1]) : null;
     const inner = el('div', { class: 'section-blocks' });
     if (ctx.meeting && ['agenda', 'task', 'workpackage', 'meeting-notes'].includes(src.kind)) this.minutes(block, inner, ctx);
+    // The References box is written by the page, from the citations in it: read here, kept up by App.keepReferences.
+    else if (src.kind === 'references') this.renderList(block.blocks, inner, Object.assign(Object.create(ctx), { editable: false }));
     else this.renderList(block.blocks, inner, ctx);
     return el('div', { class: 'section-box' },
       el('div', { class: 'section-head' },
@@ -3859,6 +4034,100 @@ const App = {
     const how = stock.disposal ? esc(stock.disposal)
       : '<em>not recorded in Lab Stocks yet: ask your lab admin, or see section 13 of its safety data sheet</em>';
     this.addDisposalLines([{ code: stock.code, html: `<p><a data-stock="${esc(stock.code)}">${esc(stock.label)}</a>: ${how}</p>` }], keepCaret);
+  },
+
+  /** The papers cited on the page (span.cite), by key, in the order first cited; the References box aside. */
+  citedKeys(note) {
+    const keys = [];
+    const walk = (blocks) => {
+      for (const b of blocks || []) {
+        if (isReferencesBox(b)) continue;
+        if (b.type === 'section') { walk(b.blocks); continue; }
+        const htmls = b.type === 'text' ? [b.html] : ['steps', 'tasks'].includes(b.type) ? (b.items || []).map((i) => i.html) : [];
+        for (const h of htmls) {
+          for (const m of String(h || '').matchAll(/<span\b[^>]*\bdata-cite="([^"]*)"/g)) {
+            for (const k of m[1].split(/\s+/)) if (k && !keys.includes(k)) keys.push(k);
+          }
+        }
+      }
+    };
+    walk(note.content);
+    return keys;
+  },
+
+  /**
+   * The References box at the foot of the page (a section of source.kind 'references'), as Word keeps a
+   * bibliography: each paper cited on the page once, in the order first cited, in the person's Zotero style.
+   * Made with the first citation, gone with the last. `added` [{key, html}]: papers just cited. A paper whose
+   * reference the page does not have (a citation copied from another page) is asked of Zotero, once.
+   */
+  keepReferences(added = []) {
+    const note = this.note;
+    if (!note || !this._blocks || !this._blocks.ctx.editable || note.type === 'todo') return;
+    const cache = this._refs || (this._refs = new Map());
+    const tried = this._refsTried || (this._refsTried = new Set());
+    let box = note.content.find(isReferencesBox);
+    let text = box?.blocks?.find((b) => b.type === 'text');
+    const had = [];
+    if (text) {
+      const doc = new DOMParser().parseFromString(text.html || '', 'text/html');
+      for (const span of doc.querySelectorAll('span.ref[data-cite]')) {
+        const missing = span.classList.contains('missing');
+        had.push(`${missing ? '?' : ''}${span.dataset.cite}`);
+        if (!missing && !cache.has(span.dataset.cite)) cache.set(span.dataset.cite, span.innerHTML);
+      }
+    }
+    for (const r of added) cache.set(r.key, r.html);
+    const keys = this.citedKeys(note);
+    const want = keys.map((k) => (cache.has(k) ? k : `?${k}`));
+    const missing = keys.filter((k) => !cache.has(k) && !tried.has(k));
+    if (missing.length) {
+      missing.forEach((k) => tried.add(k));
+      ZoteroHere.cite(missing).then((refs) => this.keepReferences(refs.map((r) => ({ key: r.key, html: referenceHtml(r) }))))
+        .catch(() => { /* the line says so */ });
+    }
+    if (want.join(' ') === had.join(' ') && (box || !keys.length)) return;
+    const { blocks, ctx } = this._blocks;
+    if (!keys.length) {
+      note.content.splice(note.content.indexOf(box), 1);
+      blocks.querySelector(`[data-block="${box.id}"]`)?.remove();
+      this.changed();
+      return;
+    }
+    const fresh = !box;
+    if (fresh) {
+      box = { id: newId(), type: 'section', title: 'References',
+        source: { kind: 'references', id: '', version: null, name: '' }, blocks: [] };
+      // Above the waste disposal box, which stays at the very foot.
+      const foot = note.content.findIndex(isDisposalBox);
+      if (foot >= 0) note.content.splice(foot, 0, box); else note.content.push(box);
+    }
+    if (!text) { text = { id: newId(), type: 'text', html: '' }; box.blocks = [text]; }
+    const esc = (t) => String(t).replace(/[<>&"]/g, (ch) => `&#${ch.charCodeAt(0)};`);
+    text.html = keys.map((k) => (cache.has(k)
+      ? `<p><span class="ref" data-cite="${esc(k)}">${cache.get(k)}</span></p>`
+      : `<p><span class="ref missing" data-cite="${esc(k)}"><em>A paper cited from Zotero (${esc(k)}): open Zotero on this computer and its reference fills in here.</em></span></p>`)).join('');
+    // Only the box is drawn again: the rest of the page, and the cursor in it, stay as they are.
+    const index = note.content.indexOf(box);
+    const drawn = Blocks.wrap(box, index, note.content, blocks, ctx);
+    const shown = blocks.querySelector(`[data-block="${box.id}"]`);
+    if (shown) shown.replaceWith(drawn);
+    else {
+      const next = note.content[index + 1];
+      const nextShown = next && blocks.querySelector(`[data-block="${next.id}"]`);
+      if (nextShown) nextShown.before(drawn); else blocks.append(drawn);
+    }
+    this.changed();
+  },
+
+  /** A citation clicked: its papers in the References box, brought into view and lit up for a moment. */
+  showReferences(keys) {
+    const box = this.note && this.note.content.find(isReferencesBox);
+    const shown = box && document.querySelector(`[data-block="${box.id}"]`);
+    if (!shown) return;
+    const lines = keys.map((k) => shown.querySelector(`span.ref[data-cite="${CSS.escape(k)}"]`)?.closest('p')).filter(Boolean);
+    (lines[0] || shown).scrollIntoView({ block: 'center', behavior: 'smooth' });
+    for (const p of lines) { p.classList.remove('ref-lit'); void p.offsetWidth; p.classList.add('ref-lit'); }
   },
 
   /** A protocol put into the page brings its waste disposal box: its lines join the page's own. */
@@ -5469,6 +5738,8 @@ const App = {
 
   changed() {
     if (!this.note || !this.note.can_edit) return;
+    clearTimeout(this.refTimer);
+    this.refTimer = setTimeout(() => this.keepReferences(), 400);
     this.dirty = true;
     this.setState('Unsaved changes…');
     clearTimeout(this.timer);
@@ -5828,7 +6099,13 @@ const App = {
         const sel = window.getSelection();
         if (!sel.rangeCount || !area.contains(sel.anchorNode)) return;
         Blocks.linkAt(area, sel.getRangeAt(0), sync);
-      } }, '@'));
+      } }, '@'),
+      el('button', { class: 'cite-btn', title: 'Cite a paper from your Zotero library: search it, and the reference goes in the References at the foot of the page', onmousedown: (e) => {
+        e.preventDefault();
+        const sel = window.getSelection();
+        if (!sel.rangeCount || !area.contains(sel.anchorNode)) return;
+        Blocks.citeAt(area, sel.getRangeAt(0).cloneRange(), sync);
+      } }, glyph('library'), 'Cite'));
     // One bar for the page, and one text box it belongs to at a time: moving from one box to the next, the
     // first one's leaving must not grey out the bar the second has just taken.
     bar._owner = area;

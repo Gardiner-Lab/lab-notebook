@@ -5,6 +5,12 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- **Cite button**: in the formatting bar, as Word's Zotero button. It searches the Zotero library on the
+  person's computer (the Trellis plugin 0.2.0, on Zotero's own web server at 127.0.0.1:23119), puts
+  "(Smith et al. 2024)" at the cursor (`span.cite` with `data-cite`, kept by the server, also in steps), and
+  keeps a **References** box at the foot of the page: each paper once, in the order first cited, in the
+  person's Zotero style, read only, gone with the last citation. A citation is one piece in the text; clicked,
+  it lights up its references. Safari, which lets no secure page reach the computer, says so.
 - **Citations in add-on entries** (the Zotero plugin sends them): `citations`, each a reference as the
   person's reference manager formats it, its CSL-JSON, a link and their notes. They are listed in the entry,
   the printed DOI becomes a link, notes become a quote, and the CSL-JSON is kept beside them as

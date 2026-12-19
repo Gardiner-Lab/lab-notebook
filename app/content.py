@@ -39,12 +39,14 @@ TEXT_ATTRIBUTES = {'a': {'href', 'data-plasmid', 'data-note', 'data-seed', 'data
                    'img': {'data-attachment', 'alt', 'title'},
                    # A video attached to the note (a timelapse preview, say), played in the page.
                    'video': {'data-attachment', 'title'},
-                   'span': {'class'}, 'mark': {'class'}}
+                   # A citation of papers from Zotero, by their library and key ("1-ABCD2345 1-EFGH6789"), and
+                   # a paper in the page's References box (notebook.js Cite).
+                   'span': {'class', 'data-cite'}, 'mark': {'class'}}
 # The marks a step and a table cell may carry. The same letter formatting as text,
 # without the block tags and pictures: a step is one line and a cell one value, so
 # nothing in them may start a paragraph, a list or a heading.
 INLINE_TAGS = {'b', 'strong', 'i', 'em', 'u', 's', 'sub', 'sup', 'code', 'span', 'mark', 'a'}
-INLINE_ATTRIBUTES = {'a': TEXT_ATTRIBUTES['a'], 'span': {'class'}, 'mark': {'class'}}
+INLINE_ATTRIBUTES = {'a': TEXT_ATTRIBUTES['a'], 'span': {'class', 'data-cite'}, 'mark': {'class'}}
 COLUMN_KINDS = ('text', 'number', 'scaled', 'fill', 'check', 'formula')
 MAX_HTML = 200_000
 MAX_CELL = 2_000
@@ -98,6 +100,8 @@ IMPORTED_LABELS = {
     'moclo-part': 'A part from the MoClo Library Tool',
     # Kept up by the page itself: how to get rid of the chemicals linked on it, from Lab Stocks.
     'disposal': 'How and where to get rid of the chemicals on this page, from Lab Stocks',
+    # Kept up by the page itself too: the papers cited in it, from Zotero, in the order they are first cited.
+    'references': 'The papers cited on this page, from Zotero',
 }
 
 

@@ -128,7 +128,14 @@ An entry carries its title, where it goes, a summary, where the full data is kep
 An entry can carry `citations` instead of, or beside, files (the Zotero plugin sends them): each
 `{"html": <the reference as formatted>, "csl": <CSL-JSON>, "url": <DOI or web link>, "note": <HTML>}`.
 They are listed in order, the printed link becomes a link, notes become a quote, and their CSL-JSON is
-attached as `references.json`. At most 50 in one entry.
+attached as `references-<author>-<year>.json`. At most 50 in one entry.
+
+The **Cite** button in the formatting bar cites papers while writing, as Word's Zotero button does. The page
+asks Zotero on the person's own computer, through the Trellis plugin (0.2.0 or later, on Zotero's web server at
+`http://127.0.0.1:23119/trellis/…`, which answers only the suite the plugin is connected to); nothing goes
+through this app but what is cited. A citation is `<span class="cite" data-cite="1-ABCD2345 …">(Smith et al.
+2024)</span>`, and the page keeps a section of source kind `references` at its foot (`App.keepReferences`):
+each paper once, in the order first cited. Safari does not let a secure page reach 127.0.0.1, and says so.
 
 ## RSpace
 
