@@ -38,6 +38,7 @@
         <a href="#labels">Labels and finding things</a>
         <a href="#sharing">Sharing</a>
         <a href="#history">History and export</a>
+        <a href="#rspace">RSpace</a>
         <a href="#mistakes">Fixing mistakes</a>
     </nav>
 
@@ -441,6 +442,38 @@
                 can take everything underneath the page with them, so a whole project or a whole year goes in
                 one file. Photos and charts are in the text, an attached PDF's pages are placed where it is attached, and
                 other files travel with it.</li>
+        </ul>
+    </section>
+
+    <section id="rspace">
+        <h2>RSpace</h2>
+        <p>If you also write in RSpace, your notebook and your own RSpace account can be kept in step, both ways:
+           a page here is a document there, and a document there is a page here.</p>
+        <ul>
+            <li><b>Where it is:</b> <b>RSpace sync…</b> on the left, under <b>Today</b>, whatever is open (also in a
+                page's <img class="tt-glyph" src="{{ request.script_root }}/static/trellis/glyphs/more.svg" alt=""> menu). Paste the address of your RSpace
+                and an API key made there (<b>My RSpace › My Profile › Manage API Key</b>), click <b>Check the key</b>,
+                choose what is synced, and connect. The dialog says what it is doing while it does it, and then how
+                far the sync is: how many documents it has looked at, linked and brought in.</li>
+            <li><b>Nothing is here twice.</b> Everything in your RSpace comes in, but a document that is a page you
+                already have (the same title and the same words, or a document Trellis wrote earlier) is
+                <b>linked</b> to that page instead of copied. Nothing changes on either side.</li>
+            <li><b>“May already be here.”</b> A document with the title of one of your pages, or of a protocol you
+                wrote or imported from eLabJournal, but with other words, is neither brought in nor linked: it
+                waits in <b>RSpace sync…</b>, which names the page. Say <b>Same page — link them</b>, or
+                <b>Different — bring it in</b>. With several pages of that title you pick which. If the
+                page already has a document of its own (Trellis sent it earlier), the choice is <b>It is the same —
+                leave it in RSpace only</b>; a document that reads word for word like such a page is left there
+                without asking. A protocol in the
+                library is the lab's and is not kept in step: <b>Same protocol</b> only leaves the document out.</li>
+            <li><b>A conflict</b> is a page and a document that both changed, or that you linked although they read
+                differently. The page shows the two side by side, what differs marked, with who changed each last
+                and when; choose <b>Keep Trellis's</b> or <b>Keep RSpace's</b>. Nothing is written over before you
+                choose, and the version you did not keep stays in that side's history.</li>
+            <li><b>Nothing is deleted for you.</b> A page deleted here leaves its document in RSpace until you say;
+                a document deleted there leaves its page here.</li>
+            <li><b>It takes a while.</b> RSpace allows a limited number of requests an hour, so a whole notebook goes
+                over in parts and carries on by itself. What you are waiting for in a dialog goes ahead of that.</li>
         </ul>
     </section>
 

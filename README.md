@@ -61,6 +61,7 @@ Trellis Tools' digital lab notebook.
   text. Photos show in the page, and the backup includes them.
 - **History.** Every change is kept with who made it, and any version can be restored.
 - **Importing.** Notes from other programs, and protocols from eLabJournal: see below.
+- **RSpace.** Your notebook and your own RSpace account kept in step, both ways: see below.
 
 ## Importing
 
@@ -124,6 +125,145 @@ An entry carries its title, where it goes, a summary, where the full data is kep
 `made_at`) and its files, each with a role: `figure`, `video` (a preview, at most 25 MB), `data`, `code`,
 `log` or `other`. `app/addons.py` describes it in full.
 
+## RSpace
+
+Someone who also writes in [RSpace](https://www.researchspace.com/) (ResearchSpace's electronic lab
+notebook) can keep their notebook here and their RSpace account in step, in both directions. It is
+written from RSpace's published API description and source, and was run end to end against a local
+RSpace 2.29.1 (`tests/test_rspace_live.py`). It has not been run against a hosted RSpace, with its rate
+limits switched on, or by people using it day to day.
+
+### Connecting
+
+1. Click **RSpace sync…** on the left, under **Today** (or **⋯ › RSpace sync…** on any page of yours).
+2. In RSpace, open **My RSpace › My Profile** and, under **Manage API Key**, generate a key. Paste it into
+   the dialog with the address of your RSpace, and click **Check the key**.
+3. Choose what is synced, and click **Connect and start syncing**.
+
+The connection is yours alone. It is kept by **Lab Stocks**, in the same place as the one for your stocks
+and seeds, so connecting once serves all three. A notebook is one person's and an RSpace key is one
+person's, so a notebook is only ever synced through its owner's own connection: never a lab's, and never
+one set for the whole suite. The key is only sent over https, to the hosts the suite allows
+(`RSPACE_HOSTS`).
+
+### What is synced
+
+| | Default | Or |
+| --- | --- | --- |
+| Notebook to RSpace | your whole notebook | only the pages you choose, each with the pages under it; or nothing |
+| RSpace to notebook | your whole Workspace | only the folders and notebooks you choose; or nothing |
+
+- A **page** becomes a **document** in RSpace, in folders that follow the notebook's tree (year, month,
+  day, page), all under one folder called **Trellis**. Years, months and empty pages become folders only.
+  Its photos and files go to your RSpace Gallery and are shown in the document.
+- A **document** becomes a **page**, in folder pages that follow RSpace's folders and notebooks, all under
+  one page called **RSpace** in your notebook, with its pictures and files attached. A new page you add
+  under one of those is made in that RSpace folder.
+- Only your own: pages others share with you are not sent to your RSpace, and documents of others that
+  RSpace shows you (shared with you, or your group's if you are its PI) do not come in. The protocol
+  library is the lab's and stays out, but a protocol used on a page goes along as part of that page.
+- Nothing is made twice. A page and its document are tied by their ids, so a second run updates in place.
+  And nothing that is on both sides already becomes two: see below.
+
+### Nothing here twice
+
+A lab moving from eLabJournal to RSpace has much in RSpace that is in Trellis already: a page written
+here, a protocol imported from eLab. Everything in RSpace still comes in by default, but before a
+document gets a page it is looked for among your own pages that have no document yet.
+
+| The document | What happens |
+| --- | --- |
+| names its page (the line "Trellis page: …" that Trellis writes, with the page's address), or has the same title and the same words as exactly one page | It is **linked** to that page. No copy is made and nothing is changed on either side; from then on the two are kept in step. |
+| has the title of exactly one of your pages, or of a library protocol you can edit (one imported from eLab, say), but other words | It is **held**: not brought in, not linked. RSpace sync… lists it as "may already be here", naming the page. **Same page — link them** ties them, as a conflict to decide (Keep Trellis's / Keep RSpace's), so nothing is written over on its own. **Different — bring it in** gives it a page of its own. |
+| fits several pages, or several documents fit one page | Held the same way; you pick which page, or bring it in. |
+| has the title of a page written here that already has its document (Trellis sent it earlier, and the same note then reached RSpace another way, from eLab say) | The same words: it is that note, in RSpace twice. It is **left in RSpace only**, and counted ("already here, left in RSpace only"). Other words: **held**, naming the page as "already linked to another document", to say **It is the same — leave it in RSpace only** or **Different — bring it in**. A page has one document, so it is never linked to a second. |
+
+Titles are compared with capitals and spacing aside, words with formatting aside. Linking comes before
+bringing in within a round. A page a held document may be is not sent to RSpace as a new document while
+it waits, nor is a page with the title of a document not yet looked at. A deleted page or a deleted
+document is never one of the two, and a page has one document. A page that itself came in from RSpace
+does not hold back another document of its title: two documents of one title that are both RSpace's are
+two documents there, and so two pages here. A held document whose page is deleted
+since is brought in. The protocol library is not kept in step with anyone's RSpace, so for a protocol
+"the same" only leaves the document out, for good. With "RSpace to notebook: nothing" no document comes
+in, so none is looked for; a page here that is also in RSpace is then sent as a second document there.
+
+A round runs every two minutes (`RSPACE_INTERVAL`), about twenty seconds after you save, and when you
+click **Sync now**. RSpace allows each key 15 requests in 15 seconds, 1,000 an hour and 5,000 a day where
+its limits are on, shared with Lab Stocks and the Seed Bank, so the notebook keeps three seconds between
+requests and to 350 an hour and 1,600 a day (`RSPACE_HOURLY`, `RSPACE_DAILY`). What you are waiting for in
+a dialog (your folders, the two sides of a conflict) goes ahead of a round, within the same five requests
+in fifteen seconds and the same hour and day. The first sync of a whole
+notebook therefore takes hours: it stops when the hour's allowance is used and carries on by itself, and
+the dialog says how many pages are still to go. A page costs one request, and one more for each new photo
+or file on it.
+
+### Which way a change goes
+
+Each round compares the page and the document with what they were when last in step.
+
+| What happened | What the sync does |
+| --- | --- |
+| Only the page changed | The document gets a new version. |
+| Only the document changed | The page gets a new version; its History says **From RSpace**. |
+| Both changed | A **conflict**. Neither is touched. The page shows the two side by side, what differs marked, with who changed each last and when, and you choose **Keep Trellis's** or **Keep RSpace's**; the other version stays in that side's own history. |
+| The page was deleted | Its document **stays** in RSpace and is no longer kept in step. RSpace sync… then lists it, to keep there or to delete there too. A document deleted from here can only be brought back from inside RSpace (its Deleted items), which is why it is never done without you saying so. A page brought back from Deleted here before you chose is in step again. |
+| The document was deleted | Nothing is deleted here. The page is **held** and no longer sent; you choose to send it again as a new document, or to delete it yourself. Brought back in RSpace, it is in step again. |
+| The document was signed in RSpace | It is locked there. The page shows "signed there"; a later change here is held, not sent. |
+| RSpace refuses, or cannot be reached | Shown on the page as **failed**, with the reason, and tried again next round. A refused key stops your rounds until you connect again. |
+
+Every synced page shows a badge with how it stands (in step, waiting, conflict, held, failed), which opens
+its document in RSpace.
+
+### What each side cannot hold
+
+A page here can hold more than an RSpace document, and the other way round. The rule, in both directions:
+**what one side cannot hold is written out to it, but never written over from it without you saying so.**
+
+- **A plain page** (text, headings, lists, plain tables, pictures, files) is fully two-way. So is every
+  page that came from RSpace.
+- **A page with Trellis-only content** is sent to RSpace as it reads: active tables with their numbers
+  worked out, units and formulas shown; steps and checkboxes with who ticked them and when; protocols
+  with their version; @-links as links back to the plasmid, stock, seed or page in Trellis; a numbered
+  photo as the photo with its numbers and its table of lanes. Its document says at the top that it is
+  kept in Trellis. A change made to that document in RSpace is not taken over: it is a conflict, with the
+  reason, for you to decide. Choosing Keep RSpace's then flattens the page to text and plain tables (the
+  page as it was stays in its History).
+- **A document with RSpace-only content** (a form with several fields, a sketch, a chemical structure,
+  an equation, a comment, an annotated image, audio or video, a link to another RSpace document) comes
+  in with a line in its place that links to the document; a form's fields become headed sections. A
+  change you make to that page here is a conflict rather than being sent, so the sketch is not written
+  over. A form with several fields cannot be written from here at all.
+
+What is lost or approximate: a table's chart is not sent (a line says there is one); boxes of text may be
+joined into one when a change comes back from RSpace; a picture linked from elsewhere on the web becomes a
+link; a page shown in two places is one document, in its first place; moving or renaming a page's parent
+does not move its document; labels and RSpace tags are not mapped to each other, and tags set in RSpace
+are left as they are; times in a document are in the time zone of the browser you last opened the dialog in.
+Everything coming from RSpace goes through the same cleaning as an import: no scripts, no handlers, no
+pictures loaded from elsewhere.
+
+### Stopping
+
+**Stop syncing my notebook** in the dialog ends the rounds and leaves every page and document as it is,
+on both sides. **Stop syncing this page**, on a page in conflict or failed, does the same for one page.
+
+### Testing against an RSpace of your own
+
+`RSPACE_HOSTS` normally only admits https addresses. Plain http is accepted for this machine itself
+(`localhost`, `127.0.0.1`, `::1`) and only when `RSPACE_HOSTS` names that host, so a local RSpace can be
+tested against; leave it out in production. The end-to-end test is skipped unless it is given a server:
+
+```
+RSPACE_LIVE_URL=http://localhost:8099 RSPACE_LIVE_KEY=<an API key> pytest tests/test_rspace_live.py
+```
+
+It works inside one folder, `NBTEST`, of that account and deletes what it made (the files it uploads
+stay in the account's Gallery, which the API cannot delete from). `RSPACE_LIVE_OTHER_KEY` (the key of
+that person's PI) adds the check that someone else's documents are never taken, and `RSPACE_LIVE_USER`
+with `RSPACE_LIVE_PASSWORD` the checks that need RSpace's web pages: a signed document, and one brought
+back from Deleted items.
+
 ## Running it
 
 The notebook runs inside [Trellis Tools](https://github.com/Gardiner-Lab/gardiner-lab-suite),
@@ -137,7 +277,11 @@ the suite's account directory, which gives no rights in the notebook). It has no
 | `MOCLO_DATABASE_PATH` | `/moclo/moclo.db` | accounts, and MoClo's saved assemblies (read only) |
 | `EDITOR_DATABASE_PATH` | `/editor/plasmid_editor.db` | plasmids to link to (read only) |
 | `SUITE_DATABASE_PATH` | `/suite/suite.db` | labs and their leads (read only) |
-| `STOCKS_DATABASE_PATH` | `/stocks/stocks.db` | Lab Stocks' eLabJournal connection, to import protocols with (read only) |
+| `STOCKS_DATABASE_PATH` | `/stocks/stocks.db` | Lab Stocks' eLabJournal connection, to import protocols with, and people's RSpace connections (read only) |
+| `RSPACE_HOSTS` | `researchspace.com` | hosts (with their subdomains) an RSpace connection may point at, comma-separated; https only, except this machine itself when listed |
+| `RSPACE_INTERVAL` | `120` | seconds between rounds of the RSpace sync |
+| `RSPACE_HOURLY`, `RSPACE_DAILY` | `350`, `1600` | requests the notebook makes with one person's RSpace key in an hour and a day |
+| `RSPACE_SYNC` | `1` | `0` turns the rounds off (Sync now still works) |
 | `URL_PREFIX` | `/notebook` | where the proxy mounts it |
 | `EDITOR_URL` | `/editor` | where plasmid links open |
 | `CONVERTER_URL` | none | the suite's file converter (Gotenberg), to open Word, PowerPoint and Excel files in the browser as PDFs; unset, they download |

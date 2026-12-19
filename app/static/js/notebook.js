@@ -3459,6 +3459,10 @@ const App = {
     }
     document.getElementById('btnToday').addEventListener('click', () => this.startDay());
     document.getElementById('btnMeetings').addEventListener('click', () => { location.hash = '#meetings'; });
+    // RSpace sync is the person's, not a page's: reached from here whatever is open, even with nothing in the notebook yet.
+    for (const id of ['btnRspace', 'emptyRspace']) {
+      document.getElementById(id)?.addEventListener('click', (e) => { e.preventDefault(); this.rspaceDialog(); });
+    }
     // Another day is typed as dd-mm-yyyy (the browser's own date box follows its language, often
     // yyyy-mm-dd or mm/dd/yyyy), or chosen on the browser's calendar from the button beside it.
     const dayBox = document.getElementById('dayPicker');
@@ -3728,6 +3732,7 @@ const App = {
       }, note.owner === NB.person.username
         ? [glyph('people'), ` shared with ${r.with.join(', ')}${r.id === note.id ? '' : ` (in ${r.title})`}`]
         : [glyph('people'), ` shared by ${who(note.owner)}${r.id === note.id ? '' : ` (in ${r.title})`}`])),
+      this.rspaceBadge(note),
       el('span', { class: 'hint' }, note.updated_by || note.created_by
         ? `Last saved by ${who(note.updated_by || note.created_by)} · ${localTime(note.updated_at)}`
         : `Supplied with the Lab Notebook · ${localTime(note.updated_at)}`),
@@ -3802,7 +3807,7 @@ const App = {
       glyph('save'), ' Download for R'),
       el('span', { class: 'hint' }, ' The table as a CSV and this code as chart.R, zipped. '),
       el('a', { href: `#note=${note.chart_code.page}`, onclick: (e) => { e.preventDefault(); this.open(note.chart_code.page); } }, 'Back to the chart')) : null;
-    put(box, crumbs, el('div', { class: 'note-head' }, title), meta, forR, this.attributeBar(note), this.bookingsPanel(note),
+    put(box, crumbs, el('div', { class: 'note-head' }, title), meta, forR, this.rspacePanel(note), this.attributeBar(note), this.bookingsPanel(note),
       this.meetingPanel(note), Projects.taskPanel(note), blocks, editable ? this.insertBar(note, blocks, ctx) : null, note.has_children ? this.childCards(note) : null,
       this.attachmentPanel(note), this.linksPanel(note));
   },
@@ -4651,6 +4656,525 @@ const App = {
     };
   },
 
+  /* --- RSpace: a person's notebook kept in step with their RSpace account (app/rspace.py) --- */
+
+  /**
+   * An error as words. RSpace answers a refused request with JSON ({"status":"BAD_REQUEST","httpCode":400,
+   * ..."message":"...","errors":["..."]}); whatever passes that on as it came (Lab Stocks, an older round)
+   * is put into a sentence here: each of its `errors`, else its `message`. Never the JSON itself.
+   */
+  rspaceWords(text) {
+    const said = String(text == null ? '' : text);
+    const from = said.indexOf('{');
+    const to = said.lastIndexOf('}');
+    if (from < 0 || to <= from) return said;
+    let data;
+    try { data = JSON.parse(said.slice(from, to + 1)); } catch (e) { return said; }
+    if (!data || typeof data !== 'object' || !['errors', 'message', 'httpCode', 'status'].some((k) => k in data)) return said;
+    const errors = (Array.isArray(data.errors) ? data.errors : []).filter((e) => typeof e === 'string' && e.trim()).map((e) => e.trim());
+    const detail = errors.join('; ') || String(data.message || '').trim() || 'it gave no reason';
+    const before = said.slice(0, from).trim();
+    return `${before || 'RSpace did not accept this:'} ${detail}${said.slice(to + 1)}`.trim();
+  },
+
+  /** How a page stands with its document in RSpace, beside its other badges; a link to the document. */
+  rspaceBadge(note) {
+    const r = note.rspace;
+    if (!r || r.state === 'removed') return null;
+    const words = { ok: 'in step', waiting: 'waiting to sync', conflict: 'conflict', held: 'held', failed: 'failed',
+      unlinked: 'no longer in step' }[r.state] || r.state;
+    const tip = this.rspaceWords(r.error) || (r.state === 'ok' ? `In step with its document in RSpace${r.synced_at ? ` since ${localTime(r.synced_at)}` : ''}`
+      : r.state === 'waiting' ? 'Changed here since the last sync: it goes to RSpace with the next round' : '');
+    const text = `RSpace: ${r.signed ? 'signed there · ' : ''}${words}`;
+    return r.url
+      ? el('a', { class: `badge badge-rspace rspace-${r.state}`, href: r.url, target: '_blank', rel: 'noopener noreferrer',
+        title: `${tip ? `${tip.replace(/\.$/, '')}. ` : ''}Open ${r.global_id} in RSpace` }, text, ' ', glyph('external'))
+      : el('span', { class: `badge badge-rspace rspace-${r.state}`, title: tip }, text);
+  },
+
+  /** The two sides of a conflict, as each reads now, with what differs marked: asked for once per version of the page. */
+  rspaceCompared: {},
+  rspaceCompare(note, box) {
+    const key = `${note.id}:${note.version}`;
+    const side = (label, s, extra) => el('div', { class: 'rspace-diff-head' }, el('b', {}, label),
+      el('div', { class: 'hint' }, [s.by ? `last changed by ${s.by}` : null, s.at ? localTime(s.at) : null, extra].filter(Boolean).join(' · ')));
+    const words = (runs) => runs.map(([text, changed], i) => [i ? ' ' : '', changed ? el('mark', { class: 'rspace-mark' }, text) : text]);
+    const draw = (data) => {
+      if (data.same) {
+        put(box, el('p', { class: 'hint' }, 'The two read the same now, word for word. Choose either: nothing is lost.'));
+        return;
+      }
+      const rows = [];
+      // Long runs of lines that are the same on both sides are folded to their first and last.
+      let run = [];
+      const flush = () => {
+        if (run.length > 5) {
+          rows.push(run[0], { kind: 'fold', count: run.length - 2 }, run[run.length - 1]);
+        } else rows.push(...run);
+        run = [];
+      };
+      for (const row of data.rows) {
+        if (row.kind === 'same') run.push(row); else { flush(); rows.push(row); }
+      }
+      flush();
+      const changed = data.rows.filter((r) => r.kind !== 'same').length;
+      put(box,
+        el('div', { class: 'hint' }, `${changed} ${changed === 1 ? 'line differs' : 'lines differ'}`,
+          data.titles_differ ? ', and the titles' : '', '. What only one side has is marked. ',
+          el('a', { href: '#', title: 'Ask RSpace for the document as it is now', onclick: (e) => { e.preventDefault(); this.rspaceCompared = {}; this.rspaceCompare(note, box); } }, 'Look again')),
+        el('div', { class: 'rspace-diff', role: 'table', 'aria-label': 'The page in Trellis beside its document in RSpace' },
+          side('Trellis', data.here), side('RSpace', data.there, data.there.version ? `version ${data.there.version}` : null),
+          data.titles_differ ? [el('div', { class: 'rspace-diff-cell rspace-diff-changed' }, el('span', { class: 'hint' }, 'Title: '), el('mark', { class: 'rspace-mark' }, data.here.title)),
+            el('div', { class: 'rspace-diff-cell rspace-diff-changed' }, el('span', { class: 'hint' }, 'Title: '), el('mark', { class: 'rspace-mark' }, data.there.title))] : null,
+          rows.map((row) => (row.kind === 'fold'
+            ? el('div', { class: 'rspace-diff-fold hint' }, `… ${row.count} lines the same on both sides …`)
+            : [el('div', { class: `rspace-diff-cell rspace-diff-${row.kind}${row.here.length ? '' : ' rspace-diff-none'}` }, words(row.here)),
+              el('div', { class: `rspace-diff-cell rspace-diff-${row.kind}${row.there.length ? '' : ' rspace-diff-none'}` }, words(row.there))]))),
+        data.only_here && data.only_here.length ? el('p', { class: 'hint' }, `Only Trellis holds this page's ${data.only_here.join(', ')}: shown here as RSpace would read them.`) : null,
+        data.only_there ? el('p', { class: 'hint' }, `Only RSpace holds its ${data.only_there}: shown here as a line that links to the document.`) : null);
+    };
+    const known = this.rspaceCompared[key];
+    if (known) { draw(known); return; }
+    put(box, el('span', { class: 'spin' }), el('span', { class: 'hint' }, ' Asking RSpace for the document as it is now…'));
+    api('GET', `/notes/${note.id}/rspace/compare`).then((data) => {
+      this.rspaceCompared = { [key]: data };
+      if (box.isConnected) draw(data);
+    }).catch((err) => {
+      if (!box.isConnected) return;
+      put(box, el('div', { class: 'alert alert-error' }, `The two versions could not be put side by side: ${this.rspaceWords(err.message)} `,
+        el('button', { class: 'btn btn-secondary btn-sm', type: 'button', onclick: () => this.rspaceCompare(note, box) }, 'Try again')));
+    });
+  },
+
+  /** After something was chosen for a page: look until the round has done it, then show the page as it is. */
+  rspaceWatch(note, was) {
+    let tries = 0;
+    const look = async () => {
+      if (this.note !== note || (tries += 1) > 40) return;
+      try {
+        const now = (await api('GET', `/notes/${note.id}`)).note;
+        const r = now.rspace || {};
+        if (this.note !== note) return;
+        if (r.state !== was.state || r.choice !== was.choice || r.error !== was.error) {
+          if (!this.dirty && !this.saving) { this.show(now); return; }
+        }
+      } catch (err) { /* looked at again */ }
+      setTimeout(look, 3000);
+    };
+    setTimeout(look, 2500);
+  },
+
+  /** A page in conflict with its document, held, or failed: why, and what its owner can choose. */
+  rspacePanel(note) {
+    const r = note.rspace;
+    if (!r || !['conflict', 'held', 'failed'].includes(r.state)) return null;
+    const mine = note.owner === NB.person.username;
+    const said = el('div', { class: 'rspace-said', role: 'status' });
+    const group = el('div', { class: 'btn-group', style: 'margin-top:.4rem' });
+    // Said at once, in place: the buttons go quiet, what is being done is named, and an error stays here.
+    const act = async (action, doing, done) => {
+      for (const b of group.querySelectorAll('button')) b.disabled = true;
+      put(said, el('span', { class: 'spin' }), el('span', { class: 'hint' }, ` ${doing}`));
+      try {
+        const res = await api('POST', `/notes/${note.id}/rspace`, { action });
+        if (res.note && this.note === note && res.note.rspace && res.note.rspace.state !== r.state) { this.show(res.note); return; }
+        put(said, el('span', { class: 'spin' }), el('span', { class: 'hint' }, ` ${done}`));
+        if (res.note) this.rspaceWatch(note, res.note.rspace || {});
+      } catch (err) {
+        for (const b of group.querySelectorAll('button')) b.disabled = false;
+        put(said, el('div', { class: 'alert alert-error', text: this.rspaceWords(err.message) }));
+      }
+    };
+    const open = r.url ? el('a', { class: 'btn btn-secondary btn-sm', href: r.url, target: '_blank', rel: 'noopener noreferrer' },
+      'Open it in RSpace ', glyph('external')) : null;
+    let head = 'RSpace: this page could not be synced';
+    let compare = null;
+    let buttons = [mine ? el('button', { class: 'btn btn-primary btn-sm', type: 'button',
+      onclick: () => act('retry', 'Trying again…', 'It is tried again with the round that has just started…') }, 'Try again') : null];
+    if (r.state === 'conflict') {
+      head = r.matched ? 'RSpace: this page and its document are the same thing, but read differently'
+        : 'RSpace: this page and its document have both moved on';
+      if (mine) {
+        compare = el('div', { class: 'rspace-compare' });
+        this.rspaceCompare(note, compare);
+      }
+      buttons = mine ? [
+        el('button', { class: 'btn btn-primary btn-sm', type: 'button', title: 'This page is written over the document, as a new version of it; what RSpace has now stays in the document\'s own revision history there',
+          onclick: () => act('keep-trellis', 'Keeping Trellis\'s…', 'Trellis\'s is kept: the document in RSpace gets it as a new version, with the round that has just started…') }, 'Keep Trellis\'s'),
+        el('button', { class: 'btn btn-primary btn-sm', type: 'button', title: 'The document is written over this page, as a new version of it; the page as it is now stays in its History',
+          onclick: () => modal({
+            title: 'Keep RSpace\'s version?',
+            build: (b) => b.append(el('p', {}, 'The document in RSpace replaces what is on this page, as a new version of the page. '
+              + 'The page as it is now stays in its History, to look at or roll back to.'),
+            el('p', { class: 'hint' }, 'RSpace keeps text, headings, lists, plain tables, pictures and files. Active tables, steps to tick, protocols, '
+              + 'numbered photos and links to plasmids, stocks and seeds on this page come back as plain text and tables.')),
+            buttons: [{ label: 'Cancel', kind: 'secondary' }, { label: 'Keep RSpace\'s', kind: 'danger',
+              onClick: () => { act('keep-rspace', 'Keeping RSpace\'s…', 'RSpace\'s is kept: this page gets it as a new version, with the round that has just started…'); } }],
+          }) }, 'Keep RSpace\'s')] : [];
+      if (r.choice) {
+        // Chosen already, and not done yet: said, rather than asked again.
+        buttons = [];
+        put(said, el('span', { class: 'spin' }), el('span', { class: 'hint' },
+          r.choice === 'push' ? ' You chose Trellis\'s: the document in RSpace gets it with the next round…' : ' You chose RSpace\'s: this page gets it with the next round…'));
+        this.rspaceWatch(note, r);
+      }
+    } else if (r.state === 'held') {
+      head = { 'deleted-there': 'RSpace: its document was deleted there', signed: 'RSpace: its document is signed there',
+        'deleted-here': 'RSpace: deleted here' }[r.hold] || 'RSpace: held';
+      buttons = mine && r.hold === 'deleted-there' ? [
+        el('button', { class: 'btn btn-primary btn-sm', type: 'button',
+          onclick: () => act('send-again', 'Sending it again…', 'It is sent to RSpace as a new document, with the round that has just started…') }, 'Send it again as a new document'),
+        el('span', { class: 'hint' }, ' or delete the page here too (⋯ › Delete).')] : [];
+    }
+    put(group, buttons, open,
+      mine && r.state !== 'held' && !r.choice ? el('button', { class: 'btn btn-secondary btn-sm', type: 'button',
+        title: 'The page and its document are each left as they are, and no longer kept in step',
+        onclick: () => act('unlink', 'Stopping…', 'No longer kept in step with RSpace.') }, 'Stop syncing this page') : null);
+    return el('div', { class: `alert rspace-panel rspace-panel-${r.state}` },
+      el('b', {}, head), el('div', {}, this.rspaceWords(r.error) || ''), compare, group, said);
+  },
+
+  /** What a round is doing now, or did last, in a line: "12 of 40 documents checked, 3 linked, 2 brought in". */
+  rspaceProgress(p) {
+    if (!p) return '';
+    const parts = [];
+    if (p.documents) parts.push(`${p.checked || 0} of ${p.documents} documents checked`);
+    if (p.linked) parts.push(`${p.linked} linked to pages already here`);
+    if (p.made_here) parts.push(`${p.made_here} brought in`);
+    if (p.same) parts.push(`${p.same} already here, left in RSpace only`);
+    if (p.asked) parts.push(`${p.asked} waiting for you to say`);
+    if (p.pages) parts.push(`${p.pages_done || 0} of ${p.pages} pages sent`);
+    else if (p.made_there) parts.push(`${p.made_there} pages sent`);
+    if (p.sent || p.taken) parts.push(`${(p.sent || 0) + (p.taken || 0)} changes carried over`);
+    if (p.conflicts) parts.push(`${p.conflicts} in conflict`);
+    if (p.failed) parts.push(`${p.failed} failed`);
+    return parts.join(', ');
+  },
+
+  /**
+   * Connect to RSpace, choose what is synced, and see how it stands. The connection (address and API key)
+   * is kept by Lab Stocks, which this dialog asks as the person signed in; the notebook only reads it.
+   * What is being done is said in the dialog as it happens, its buttons quiet meanwhile, and an error
+   * stays where it happened.
+   */
+  async rspaceDialog() {
+    const stocks = async (method, path, body) => {
+      const res = await fetch(`${NB.stocks}/api${path}`, { method, credentials: 'same-origin',
+        headers: body !== undefined ? { 'Content-Type': 'application/json' } : {},
+        body: body !== undefined ? JSON.stringify(body) : undefined });
+      let data = {};
+      try { data = await res.json(); } catch (e) { /* not JSON */ }
+      if (!res.ok) { const err = new Error(this.rspaceWords(data.error || `${res.status} ${res.statusText}`)); err.status = res.status; throw err; }
+      return data;
+    };
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+    const mine = () => api('GET', `/rspace?origin=${encodeURIComponent(location.origin)}&tz=${encodeURIComponent(zone)}`);
+    const body = el('div', { class: 'rspace-dialog' }, el('span', { class: 'spin' }), el('span', { class: 'hint' }, ' Asking how your notebook stands with RSpace…'));
+    let closed = false;
+    let timer = null;
+    let shut = () => {};
+    const dialog = modal({ title: 'RSpace sync', wide: true, build: (b, close) => { shut = close; b.append(body); },
+      buttons: [{ label: 'Close', kind: 'secondary' }], onClose: () => { closed = true; clearTimeout(timer); } });
+    void dialog;
+    const goTo = (id) => { shut(); this.open(id); };
+    // While something is being done: every button and box of the dialog is quiet, and it says what.
+    const quiet = (on) => { for (const x of body.querySelectorAll('button, input, select')) x.disabled = on; };
+
+    const draw = async () => {
+      clearTimeout(timer);
+      let saved;
+      let here;
+      try { here = await mine(); } catch (err) { put(body, el('div', { class: 'alert alert-error', text: this.rspaceWords(err.message) })); return; }
+      try { saved = await stocks('GET', '/rspace?for=me'); } catch (err) {
+        put(body, el('div', { class: 'alert alert-warning' }, err.status === 404
+          ? 'Lab Stocks on this suite does not keep RSpace connections yet: it needs a newer version. Ask whoever looks after Trellis Tools.'
+          : `Lab Stocks, which keeps your RSpace connection, did not answer (${err.message}). Try again in a moment.`));
+        return;
+      }
+      if (closed) return;
+      // A notebook is kept in step with its owner's own RSpace account only. Lab Stocks answers a lab's
+      // connection to someone who has none of their own: that one is the lab's, for its stocks and seeds,
+      // and is not this person's to add a notebook to.
+      if (saved.source !== 'user') saved = { ...saved, connected: false, url: '', kinds: [], options: {} };
+      const kinds = Array.isArray(saved.kinds) ? saved.kinds : [];
+      const allOptions = saved.options && typeof saved.options === 'object' ? saved.options : {};
+      const on = !!saved.connected && kinds.includes('notebook');
+      const opts = { out: 'all', out_pages: [], in: 'all', in_folders: [], paused: false, ...(allOptions.notebook || {}) };
+      opts.out_pages = [...(opts.out_pages || [])];
+      opts.in_folders = [...(opts.in_folders || [])];
+      const status = el('div', { class: 'rspace-said rspace-status', role: 'status' });
+      const say = (text, kind = 'hint') => put(status, kind === 'hint' ? el('span', { class: 'hint' }, text)
+        : kind === 'busy' ? [el('span', { class: 'spin' }), el('span', { class: 'hint' }, ` ${text}`)]
+          : el('div', { class: `alert alert-${kind}`, text: this.rspaceWords(text) }));
+      /** One thing done for the person: said while it runs, the dialog quiet, an error left in place. */
+      const doing = async (text, work) => {
+        quiet(true);
+        say(text, 'busy');
+        try { await work(); return true; } catch (err) { quiet(false); say(err.message, 'error'); return false; }
+      };
+
+      // The address and the key: asked for when not connected, or to change the key.
+      const address = el('input', { type: 'text', inputmode: 'url', value: saved.url || 'https://', placeholder: 'https://your-university.researchspace.com' });
+      const key = el('input', { type: 'password', autocomplete: 'off', placeholder: saved.connected ? 'Leave empty to keep the key you saved' : 'Your RSpace API key' });
+      const checked = el('div', { class: 'rspace-said', role: 'status' });
+      const check = el('button', { class: 'btn btn-secondary btn-sm', type: 'button', onclick: async () => {
+        check.disabled = true;
+        put(checked, el('span', { class: 'spin' }), el('span', { class: 'hint' }, ' Checking the key with RSpace…'));
+        try {
+          const res = await stocks('POST', '/rspace/check', { url: address.value.trim().replace(/\/+$/, ''), api_key: key.value.trim(), for: 'me' });
+          const whose = res.user || res.username || res.name || res.email || (res.account && (res.account.username || res.account.name));
+          const name = typeof whose === 'string' ? whose : (whose && (whose.name || whose.username)) || '';
+          put(checked, el('span', { class: 'rspace-ok' }, glyph('check'), name ? ` This key works: it is ${name}'s.` : ' This key works.'));
+        } catch (err) { put(checked, el('span', { class: 'rspace-bad', text: err.message })); }
+        check.disabled = false;
+      } }, 'Check the key');
+      const keyBox = el('div', { class: 'rspace-key' },
+        el('ol', { class: 'hint' },
+          el('li', {}, 'Sign in to RSpace, and open ', el('b', {}, 'My RSpace › My Profile'), '.'),
+          el('li', {}, 'Under ', el('b', {}, 'Manage API Key'), ', generate a key (RSpace asks for your password) and copy it.'),
+          el('li', {}, 'Paste it here with the address of your RSpace. The key is yours alone: it is kept by Lab Stocks, shown to nobody, '
+            + `and only ever sent to ${(here.hosts || []).join(', ') || 'RSpace'} over https. Making a new key in RSpace switches this one off.`)),
+        el('div', { class: 'meeting-row' },
+          el('label', { class: 'meeting-field' }, el('span', {}, 'Address of your RSpace'), address),
+          el('label', { class: 'meeting-field' }, el('span', {}, 'API key'), key)),
+        el('div', { class: 'btn-group', style: 'margin:.5rem 0' }, check, checked));
+
+      // What is synced.
+      const radio = (name, value, label, hint) => el('label', { class: 'rspace-choice' },
+        el('input', { type: 'radio', name, value, checked: opts[name === 'rs-out' ? 'out' : 'in'] === value,
+          onchange: () => { opts[name === 'rs-out' ? 'out' : 'in'] = value; lists(); } }),
+        el('span', {}, label, hint ? el('span', { class: 'hint' }, ` ${hint}`) : null));
+      const pagesBox = el('div', { class: 'rspace-list' });
+      const foldersBox = el('div', { class: 'rspace-list' });
+      const titles = {};
+      const lists = async () => {
+        pagesBox.hidden = opts.out !== 'pages';
+        foldersBox.hidden = opts.in !== 'folders';
+        if (opts.out === 'pages') {
+          put(pagesBox, opts.out_pages.map((id) => el('div', { class: 'rspace-row' }, el('span', {}, titles[id] || 'A page'),
+            el('button', { class: 'btn btn-secondary btn-sm', type: 'button', title: 'No longer sync this page', onclick: () => { opts.out_pages = opts.out_pages.filter((p) => p !== id); lists(); } }, glyph('close')))),
+          el('button', { class: 'btn btn-secondary btn-sm', type: 'button', onclick: async () => {
+            const chosen = await pickNote(['page', 'folder', 'day'], 'Sync this page, and the pages under it…');
+            if (chosen && !opts.out_pages.includes(chosen.id)) { titles[chosen.id] = chosen.title; opts.out_pages.push(chosen.id); lists(); }
+          } }, glyph('add'), ' Add a page'),
+          el('div', { class: 'hint' }, 'Each page goes with the pages under it.'));
+          for (const id of opts.out_pages.filter((p) => !titles[p])) {
+            api('GET', `/notes/${id}`).then(({ note }) => { titles[id] = note.title; lists(); }).catch(() => { titles[id] = 'A page that is gone'; });
+          }
+        }
+        if (opts.in === 'folders' && !foldersBox.dataset.asked) {
+          foldersBox.dataset.asked = '1';
+          if (!on) { put(foldersBox, el('div', { class: 'hint' }, 'Save the connection first; your RSpace folders are then listed here to choose from.')); return; }
+          put(foldersBox, el('span', { class: 'spin' }), el('span', { class: 'hint' }, ' Asking RSpace for your folders…'));
+          try {
+            const { folders } = await api('GET', '/rspace/folders');
+            put(foldersBox, folders.length ? folders.map((f) => el('label', { class: 'rspace-choice' },
+              el('input', { type: 'checkbox', checked: opts.in_folders.includes(f.id), onchange: (e) => {
+                opts.in_folders = e.target.checked ? [...new Set([...opts.in_folders, f.id])] : opts.in_folders.filter((x) => x !== f.id);
+              } }), el('span', {}, f.notebook ? glyph('notebook') : glyph('folder'), ` ${f.name}`)))
+              : el('div', { class: 'hint' }, 'Your RSpace Workspace has no folders or notebooks yet.'),
+            el('div', { class: 'hint' }, 'The top of your Workspace; each goes with what is inside it.'));
+          } catch (err) { delete foldersBox.dataset.asked; put(foldersBox, el('div', { class: 'alert alert-error', text: this.rspaceWords(err.message) })); }
+        }
+      };
+      const choices = el('div', { class: 'rspace-scope' },
+        el('div', {}, el('b', {}, 'From your notebook to RSpace'),
+          radio('rs-out', 'all', 'My whole notebook', '(each page a document, in folders like the notebook\'s, under one folder “Trellis”)'),
+          radio('rs-out', 'pages', 'Only the pages I choose'), pagesBox,
+          radio('rs-out', 'none', 'Nothing')),
+        el('div', {}, el('b', {}, 'From RSpace to your notebook'),
+          radio('rs-in', 'all', 'My whole RSpace Workspace', '(each document a page, in folders like RSpace\'s, under one page “RSpace”)'),
+          radio('rs-in', 'folders', 'Only the folders and notebooks I choose'), foldersBox,
+          radio('rs-in', 'none', 'Nothing')),
+        el('p', { class: 'hint' }, 'Nothing is made twice: a document that is a page you already have here is linked to that page, not copied, '
+          + 'and one that only may be (the same title, other words) waits until you say. '
+          + 'Only your own pages and your own documents: what others share with you stays out, and so does the protocol library '
+          + '(a protocol used on a page goes along as part of that page). A page with active tables, ticked steps, protocols or links to plasmids and stocks '
+          + 'is written to RSpace with its numbers worked out, but a change made to it there is shown to you as a conflict rather than taken over. '
+          + 'Likewise a form, sketch or chemical structure in RSpace is never written over from here.'));
+
+      // How it stands: drawn again as a round goes on, without touching what is being filled in below it.
+      const standing = el('div', { class: 'rspace-standing' });
+      const held = async (a, action, note, doing_, done) => {
+        const row = standing.querySelector(`[data-doc="${a.doc}"]`);
+        const told = row.querySelector('.rspace-said');
+        for (const b of row.querySelectorAll('button, input')) b.disabled = true;
+        put(told, el('span', { class: 'spin' }), el('span', { class: 'hint' }, ` ${doing_}`));
+        try {
+          await api('POST', `/rspace/held/${a.doc}`, { action, note });
+          put(told, el('span', { class: 'spin' }), el('span', { class: 'hint' }, ` ${done}`));
+          clearTimeout(timer);
+          timer = setTimeout(watch, 1500);
+        } catch (err) {
+          for (const b of row.querySelectorAll('button, input')) b.disabled = false;
+          put(told, el('div', { class: 'alert alert-error', text: this.rspaceWords(err.message) }));
+        }
+      };
+      const heldRow = (a) => {
+        const many = a.candidates.length > 1;
+        const name = (c) => [el('a', { href: `#note=${c.note}`, title: 'Open it', onclick: (e) => { e.preventDefault(); goTo(c.note); } }, c.title || 'A page'),
+          el('span', { class: 'hint' }, c.protocol ? ' (a protocol in the library)' : c.linked ? ' (already linked to another document)' : c.where ? ` (in ${c.where})` : '')];
+        const doc = a.url ? el('a', { href: a.url, target: '_blank', rel: 'noopener noreferrer', title: 'Open it in RSpace' }, a.name, ' ', glyph('external')) : el('b', {}, a.name);
+        const told = el('div', { class: 'rspace-said', role: 'status' }, a.error ? el('div', { class: 'alert alert-error', text: this.rspaceWords(a.error) }) : null);
+        if (a.state !== 'held') {
+          // Said already: done by the next round, which is on its way.
+          const which = a.candidates.find((c) => c.note === a.choice);
+          put(told, el('span', { class: 'spin' }), el('span', { class: 'hint' }, a.state === 'link'
+            ? ` You said it is the same as “${which ? which.title : 'your page'}”: they are linked with the next round…`
+            : ' You said it is something else: it is brought in with the next round…'));
+          return el('div', { class: 'rspace-held', 'data-doc': a.doc }, el('div', {}, doc), told);
+        }
+        let chosen = many ? null : a.candidates[0];
+        const same = (c) => (c.protocol ? 'Same protocol — do not bring it in' : c.linked ? 'It is the same — leave it in RSpace only' : 'Same page — link them');
+        const link = el('button', { class: 'btn btn-primary btn-sm', type: 'button', disabled: many,
+          onclick: () => held(a, 'link', chosen.note, chosen.protocol || chosen.linked ? 'Leaving it out…' : 'Linking them…', chosen.protocol
+            ? 'Left out: the protocol library is the lab\'s and is not kept in step with RSpace, so the document stays in RSpace only.'
+            : chosen.linked ? 'Left out: that page has its own document already, so this one stays in RSpace only.'
+              : 'They are linked with the round that has just started. If the two read differently you then choose whose text is kept; nothing is written over before that.') },
+        many ? 'Same as the one chosen — link them' : same(chosen));
+        const pick = (c) => { chosen = c; link.disabled = false; link.textContent = same(c); };
+        return el('div', { class: 'rspace-held', 'data-doc': a.doc },
+          many ? [el('div', {}, doc, ' may already be here, as one of:'),
+            a.candidates.map((c) => el('label', { class: 'rspace-choice' },
+              el('input', { type: 'radio', name: `rs-held-${a.doc}`, onchange: () => pick(c) }), el('span', {}, name(c))))]
+            : el('div', {}, doc, ' may already be here: ', name(chosen)),
+          el('div', { class: 'btn-group' }, link,
+            el('button', { class: 'btn btn-secondary btn-sm', type: 'button',
+              onclick: () => held(a, 'import', null, 'Bringing it in…', 'It is brought in as a page of its own, with the round that has just started…') },
+            'Different — bring it in')),
+          told);
+      };
+      const stand = (now) => {
+        const c = now.counts || {};
+        const linked = Object.entries(c).filter(([k]) => !['removed', 'unlinked'].includes(k)).reduce((n, [, v]) => n + v, 0);
+        const waiting = (now.asked || []).filter((a) => a.state === 'held').length;
+        const line = [`${c.ok || 0} of ${linked} linked pages in step`, now.to_send ? `${now.to_send} pages still to send` : null,
+          c.conflict ? `${c.conflict} in conflict` : null, c.held ? `${c.held} held` : null, c.failed ? `${c.failed} failed` : null].filter(Boolean).join(' · ');
+        const twice = [`${now.linked_here || 0} linked to pages already here`, `${now.brought_in || 0} brought in`,
+          now.left_out ? `${now.left_out} already here, left in RSpace only` : null,
+          `${waiting} waiting for you to say`].filter(Boolean).join(' · ');
+        // RSPACE_INTERVAL is in seconds, and may be under a minute.
+        const every = now.interval < 60 ? `${now.interval} seconds` : Math.round(now.interval / 60) === 1 ? 'minute' : `${Math.round(now.interval / 60)} minutes`;
+        const resumes = now.resumes_at ? new Date(now.resumes_at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : null;
+        const progress = this.rspaceProgress(now.progress);
+        const last = !now.running && now.last ? this.rspaceProgress({ ...now.last, documents: 0, pages: 0 }) : '';
+        put(standing,
+          el('p', {}, 'Connected to ', el('a', { href: saved.url, target: '_blank', rel: 'noopener noreferrer' }, saved.url),
+            now.rspace_user ? ` as ${now.rspace_user}` : '', '. ',
+            now.running ? null : el('span', { class: 'hint' }, now.ran_at ? `Last synced ${localTime(now.ran_at)}; again every ${every} and soon after you save.` : 'Not synced yet.')),
+          now.running ? el('div', { class: 'rspace-running', role: 'status' }, el('span', { class: 'spin' }),
+            el('span', {}, ` ${(now.progress && now.progress.step) || 'A sync is running'}…`), progress ? el('div', { class: 'hint' }, progress) : null) : null,
+          el('p', {}, line, el('br'), el('span', { class: 'hint' }, 'From RSpace: '), twice,
+            last ? [el('br'), el('span', { class: 'hint' }, `The last round: ${last}.`)] : null),
+          now.error ? el('div', { class: `alert ${now.resumes_at ? 'alert-warning' : 'alert-error'}` }, this.rspaceWords(now.error), resumes ? ` It goes on at about ${resumes}.` : '') : null,
+          now.to_send && !now.error ? el('p', { class: 'hint' }, 'RSpace allows a limited number of requests an hour, so a whole notebook goes over in parts: it carries on by itself.') : null,
+          (now.asked || []).length ? el('div', { class: 'alert rspace-asked' },
+            el('b', {}, waiting === 1 ? 'A document in RSpace may already be here' : `${waiting || 'These'} documents in RSpace may already be here`),
+            el('div', { class: 'hint' }, 'Each has the title of something you already have, but other words. It is neither brought in nor linked until you say, '
+              + 'so nothing is here twice; and the page it may be is not sent to RSpace as a second document meanwhile.'),
+            now.asked.map(heldRow)) : null,
+          now.deletions ? el('div', { class: 'alert alert-warning' },
+            el('b', {}, now.deletions === 1 ? 'A page deleted here still has its document in RSpace' : `${now.deletions} pages deleted here still have their documents in RSpace`),
+            el('div', { class: 'hint' }, 'Nothing is deleted in RSpace unless you say so: a document deleted from here can only be brought back '
+              + 'from inside RSpace (its Deleted items), not from Trellis.'),
+            (now.attention || []).filter((a) => a.deleted && a.hold === 'deleted-here').map((a) => el('div', { class: 'rspace-row' },
+              el('span', {}, a.title || 'A page'),
+              a.url ? el('a', { href: a.url, target: '_blank', rel: 'noopener noreferrer' }, 'its document ', glyph('external')) : null,
+              el('button', { class: 'btn btn-secondary btn-sm', type: 'button', onclick: () => deletions('keep', [a.note], 'Keeping it there…', '') }, 'Keep it there'),
+              el('button', { class: 'btn btn-danger btn-sm', type: 'button', onclick: () => deletions('delete', [a.note], 'Deleting it there too…', 'Its document is deleted in RSpace with the round that has just started.') }, 'Delete it there too'))),
+            now.deletions > 1 ? el('div', { class: 'btn-group', style: 'margin-top:.4rem' },
+              el('button', { class: 'btn btn-secondary btn-sm', type: 'button', onclick: () => deletions('keep', undefined, 'Keeping them there…', '') }, 'Keep them all in RSpace'),
+              el('button', { class: 'btn btn-danger btn-sm', type: 'button', onclick: () => deletions('delete', undefined, 'Deleting them there too…', 'Their documents are deleted in RSpace with the round that has just started.') }, 'Delete them all in RSpace too')) : null) : null,
+          (now.attention || []).filter((a) => !a.deleted).length ? el('div', { class: 'rspace-attention' }, el('b', {}, 'Pages that need you'),
+            now.attention.filter((a) => !a.deleted).map((a) => el('div', { class: 'rspace-row' },
+              el('a', { href: `#note=${a.note}`, onclick: (e) => { e.preventDefault(); goTo(a.note); } }, a.title || 'A page'),
+              el('span', { class: 'hint' }, ` ${a.state}${a.state === 'conflict' ? ': open it to see the two versions side by side and choose' : `: ${this.rspaceWords(a.error) || ''}`}`)))) : null);
+      };
+      // Looked at again while a round runs, or while something chosen is still to be done.
+      const pending = (now) => now.running || (now.asked || []).some((a) => a.state !== 'held');
+      const watch = async () => {
+        clearTimeout(timer);
+        if (closed || !standing.isConnected) return;
+        try {
+          const now = await mine();
+          if (closed) return;
+          // Not while a choice is being made in it: a list drawn again would lose the page just picked.
+          if (!standing.querySelector('input[type=radio]:checked')) stand(now);
+          if (pending(now)) timer = setTimeout(watch, 2000);
+        } catch (err) { timer = setTimeout(watch, 5000); }
+      };
+      const deletions = async (action, notes, text, done) => {
+        if (await doing(text, async () => { await api('POST', '/rspace/deletions', notes ? { action, notes } : { action }); })) {
+          quiet(false);
+          say(done);
+          watch();
+        }
+      };
+
+      const put_ = async (newKinds, text, message, first) => {
+        const ok = await doing(text, async () => {
+          await stocks('PUT', '/rspace', { for: 'me', url: address.value.trim().replace(/\/+$/, ''), api_key: key.value.trim(),
+            kinds: newKinds, options: { ...allOptions, notebook: { out: opts.out, out_pages: opts.out_pages, in: opts.in, in_folders: opts.in_folders, paused: !!opts.paused } } });
+          if (newKinds.includes('notebook')) {
+            say(first ? 'Saved. Starting the first sync…' : 'Saved. Starting a sync…', 'busy');
+            await api('POST', '/rspace/sync', { origin: location.origin, tz: zone });
+          }
+        });
+        if (!ok) return;
+        await draw();
+        if (!closed) { const told = body.querySelector('.rspace-status'); if (told) put(told, el('span', { class: 'rspace-ok' }, glyph('check'), ` ${message}`)); }
+      };
+      const save = el('button', { class: 'btn btn-primary btn-sm', type: 'button', onclick: () => {
+        if (!saved.connected && !key.value.trim()) { say('Paste your RSpace API key first.', 'error'); return; }
+        const typed = !!key.value.trim() || address.value.trim().replace(/\/+$/, '') !== (saved.url || '');
+        put_([...new Set([...kinds, 'notebook'])],
+          typed ? 'Checking the key with RSpace, then saving. RSpace is asked a few things one after the other, which can take some seconds…' : 'Saving…',
+          on ? 'Saved; a sync is started.' : 'Connected: your notebook is now kept in step with RSpace. The first sync can take hours; it carries on by itself, and you can close this.', !on);
+      } }, on ? 'Save' : (saved.connected ? 'Start syncing my notebook' : 'Connect and start syncing'));
+
+      if (saved.can_set === false) {
+        put(body, el('div', { class: 'alert alert-warning' }, 'You cannot set your own RSpace connection in Lab Stocks. Ask a lab admin.'));
+        return;
+      }
+      if (!on) {
+        const why = here.reason === 'host' && saved.connected
+          ? el('div', { class: 'alert alert-warning' }, `The address saved (${saved.url}) is not one this suite may send a key to (${(here.hosts || []).join(', ')}). Whoever looks after Trellis Tools adds it to RSPACE_HOSTS.`) : null;
+        put(body, el('p', {}, 'Keep your notebook and your own RSpace account in step, both ways: what you write here goes to RSpace, '
+          + 'and what you write there comes here. Each side keeps its own history, and nothing is deleted on either side without you saying so.'),
+        why, saved.connected ? el('p', { class: 'hint' }, `You are connected to ${saved.url} already (for Lab Stocks or the Seed Bank). The same connection is used.`) : keyBox,
+        choices, el('div', { class: 'btn-group', style: 'margin-top:.6rem' }, save), status);
+        lists();
+        return;
+      }
+
+      // Connected: how it stands, then what is synced, then the buttons and what they say.
+      stand(here);
+      const changeKey = el('details', { class: 'rspace-change' }, el('summary', {}, 'Change the address or the key'), keyBox);
+      put(body, standing, choices, changeKey,
+        el('div', { class: 'btn-group', style: 'margin-top:.6rem' }, save,
+          el('button', { class: 'btn btn-secondary btn-sm', type: 'button', onclick: async () => {
+            if (await doing('Starting a sync…', async () => { await api('POST', '/rspace/sync', { origin: location.origin, tz: zone }); })) {
+              quiet(false);
+              say('A sync is started: how far it is shows above.');
+              timer = setTimeout(watch, 800);
+            }
+          } }, glyph('refresh'), ' Sync now'),
+          el('button', { class: 'btn btn-secondary btn-sm', type: 'button', title: 'Pages and documents stay as they are, on both sides; your connection stays for Lab Stocks and the Seed Bank',
+            onclick: () => put_(kinds.filter((k) => k !== 'notebook'), 'Stopping…', 'Your notebook is no longer synced with RSpace. Nothing was deleted on either side.') }, 'Stop syncing my notebook'),
+          kinds.filter((k) => k !== 'notebook').length ? null : el('button', { class: 'btn btn-secondary btn-sm', type: 'button', title: 'Forget the address and the key',
+            onclick: async () => {
+              if (await doing('Disconnecting…', async () => { await stocks('DELETE', '/rspace?for=me'); })) {
+                await draw();
+                if (!closed) { const told = body.querySelector('.rspace-status'); if (told) put(told, el('span', { class: 'rspace-ok' }, glyph('check'), ' Disconnected from RSpace. Nothing was deleted on either side.')); }
+              }
+            } }, 'Disconnect')),
+        status);
+      lists();
+      if (pending(here) && !closed) timer = setTimeout(watch, 2000);
+    };
+    await draw();
+  },
+
   moreMenu() {
     const note = this.note;
     modal({
@@ -4696,6 +5220,11 @@ const App = {
           this.importNotes(note);
         } }, glyph('upload'), ' Import notes here…', el('div', { class: 'hint' },
           'From Apple Notes, Evernote, Markdown or HTML, with their folders kept.')) : null,
+        note.space === 'notebook' && note.owner === NB.person.username ? el('button', { class: 'menu-item', onclick: () => {
+          close();
+          this.rspaceDialog();
+        } }, glyph('refresh'), ' RSpace sync…', el('div', { class: 'hint' },
+          'Keep your notebook and your RSpace account in step, both ways.')) : null,
         note.space === 'library' ? el('button', { class: 'menu-item', onclick: () => {
           close();
           this.importElab();
@@ -4710,7 +5239,10 @@ const App = {
               ? 'It, and every day and page under it, go to Deleted, at the bottom of the left-hand side, '
               : 'It and the pages under it go to Deleted, at the bottom of the left-hand side, ',
             'where you can bring them back.'),
-            dated ? el('p', { class: 'hint' }, 'Starting that date again later makes a new page. The old one can only come back once the new one is gone.') : null),
+            dated ? el('p', { class: 'hint' }, 'Starting that date again later makes a new page. The old one can only come back once the new one is gone.') : null,
+            note.rspace?.url && ['ok', 'waiting', 'failed', 'conflict'].includes(note.rspace.state) ? el('p', { class: 'hint' },
+              'This page is kept in step with RSpace. Its document stays in RSpace, no longer kept in step; '
+              + 'whether that is deleted too is yours to choose afterwards, under ⋯ › RSpace sync…') : null),
             buttons: [{ label: 'Cancel', kind: 'secondary' }, {
               label: 'Delete', kind: 'danger',
               onClick: async () => {
@@ -4892,7 +5424,7 @@ const App = {
           el('td', {}, String(r.number)),
           el('td', { class: 'nowrap' }, localTime(r.updated_at || r.created_at)),
           el('td', {}, r.changed_by || '—'),
-          el('td', {}, { created: 'Created', edited: 'Edited', restored: 'Rolled back' }[r.kind] || r.kind, r.note ? el('div', { class: 'hint' }, r.note) : null),
+          el('td', {}, { created: 'Created', edited: 'Edited', restored: 'Rolled back', imported: 'Imported', rspace: 'From RSpace' }[r.kind] || r.kind, r.note ? el('div', { class: 'hint' }, r.note) : null),
           el('td', { class: 'nowrap' },
             el('button', { class: 'btn btn-secondary btn-sm', onclick: async () => {
               const { revision } = await api('GET', `/notes/${note.id}/revisions/${r.number}`);

@@ -290,6 +290,86 @@ CREATE TABLE IF NOT EXISTS action_todos (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (note_id, item_id, username)
 );
+
+-- A page kept in step with a document in its owner's RSpace (app/rspace.py), or (kind 'folder') a note
+-- and the RSpace folder that stands for it. origin: where it was first written, 'trellis' or 'rspace'.
+-- here_print and there_print: what the page and the document were when last in step. state: ok |
+-- waiting | conflict | held | failed | removed (deleted on both sides) | unlinked (no longer kept in
+-- step). hold: why it is held, 'deleted-there', 'deleted-here' or 'signed'. force: what its owner chose for it,
+-- done on the next round ('push', 'pull', 'delete'). there_only: what its document holds that a page cannot.
+-- rspace_id is RSpace's number for it and global_id its global id (SD123 a document, NB123 a notebook,
+-- FL123 a folder), which its address there is made of. signed: signed in RSpace, so locked there; a page
+-- changed after that is held with hold 'signed'.
+CREATE TABLE IF NOT EXISTS rspace_links (
+    note_id TEXT NOT NULL,
+    username TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'document',
+    rspace_url TEXT NOT NULL,
+    rspace_id INTEGER,
+    global_id TEXT,
+    rspace_parent INTEGER,
+    origin TEXT NOT NULL DEFAULT 'trellis',
+    here_print TEXT,
+    there_print TEXT,
+    there_modified TEXT,
+    there_only TEXT,
+    signed INTEGER NOT NULL DEFAULT 0,
+    state TEXT NOT NULL DEFAULT 'waiting',
+    hold TEXT,
+    force TEXT,
+    error TEXT,
+    tried_at TIMESTAMP,
+    synced_at TIMESTAMP,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (note_id, username, kind)
+);
+CREATE INDEX IF NOT EXISTS idx_rspace_links_there ON rspace_links(username, rspace_url, kind, rspace_id);
+-- Which Gallery file in RSpace stands for which attachment (or picture made for RSpace, such as a
+-- numbered photo), so a file is sent, or fetched, once.
+CREATE TABLE IF NOT EXISTS rspace_files (
+    username TEXT NOT NULL,
+    rspace_url TEXT NOT NULL,
+    attachment_id TEXT NOT NULL,
+    file_id INTEGER NOT NULL,
+    global_id TEXT,
+    PRIMARY KEY (username, rspace_url, attachment_id)
+);
+-- Each person's rounds: whose RSpace account it is, how far RSpace's changes have been followed
+-- (seen_until, a lastModified), what stopped the last round, and where the notebook is reached
+-- (origin) and its owner's time zone, for the links back and the times written into documents.
+CREATE TABLE IF NOT EXISTS rspace_state (
+    username TEXT PRIMARY KEY,
+    rspace_url TEXT,
+    rspace_user TEXT,
+    seen_until TEXT,
+    deletes_since TEXT,
+    origin TEXT,
+    tz TEXT,
+    error TEXT,
+    busy_until REAL,
+    ran_at TIMESTAMP
+);
+-- A document found in RSpace that may be something already here: not brought in, and not tied to a
+-- page, until its owner says. candidates: the pages (and library protocols) of the same title, as a
+-- JSON list of note ids. state: held (waits for the person) | link (they said it is the page `choice`:
+-- tied on the next round) | import (they said it is something else: brought in on the next round) |
+-- same (it is a protocol of the library, which is not kept in step: left where it is, for good).
+-- A row is gone once its document has a page. One row a document, as one page a document.
+CREATE TABLE IF NOT EXISTS rspace_held (
+    username TEXT NOT NULL,
+    rspace_url TEXT NOT NULL,
+    rspace_id INTEGER NOT NULL,
+    global_id TEXT,
+    name TEXT,
+    there_modified TEXT,
+    candidates TEXT NOT NULL DEFAULT '[]',
+    state TEXT NOT NULL DEFAULT 'held',
+    choice TEXT,
+    error TEXT,
+    held_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    decided_at TIMESTAMP,
+    PRIMARY KEY (username, rspace_url, rspace_id)
+);
 """
 
 
@@ -321,6 +401,18 @@ _ADDED_ATTACHMENT_COLUMNS = [
 # Columns added to todo_pending: a task moved on keeps its priority (app/content.py PRIORITIES).
 _ADDED_TODO_PENDING_COLUMNS = [
     ('priority', "TEXT NOT NULL DEFAULT 'normal'"),
+]
+
+
+# Columns added to the RSpace sync's tables after they were first made (app/rspace.py). matched: how a
+# page that was here already came to be tied to a document that was there already ('mark': the document
+# names the page; 'same': same title and text; 'chosen': its owner said so). None: one was made from the other.
+_ADDED_RSPACE_LINK_COLUMNS = [
+    ('matched', 'TEXT'),
+]
+# report: what the last round did, as JSON, for the dialog to say.
+_ADDED_RSPACE_STATE_COLUMNS = [
+    ('report', 'TEXT'),
 ]
 
 
@@ -400,6 +492,8 @@ def initialize(db_path: Optional[str] = None) -> None:
         conn.executescript(SCHEMA)
         for table, added in (('notes', _ADDED_COLUMNS), ('attachments', _ADDED_ATTACHMENT_COLUMNS),
                              ('todo_pending', _ADDED_TODO_PENDING_COLUMNS),
+                             ('rspace_links', _ADDED_RSPACE_LINK_COLUMNS),
+                             ('rspace_state', _ADDED_RSPACE_STATE_COLUMNS),
                              ('chart_palettes', (('shared', 'INTEGER NOT NULL DEFAULT 0'),))):
             columns = {r['name'] for r in conn.execute(f'PRAGMA table_info({table})')}
             for name, decl in added:

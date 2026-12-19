@@ -325,6 +325,9 @@ def get(person: Person, note_id: str) -> dict:
                                           (person.username, note_id)).fetchone()),
             'attachments': attachments.listed(conn, note_id),
         }
+        # How it stands with its document in its owner's RSpace, when it has one (app/rspace.py).
+        from app import rspace
+        note['rspace'] = rspace.for_note(conn, row)
         # A day: its bookings in the Booking tool, of whoever the notebook belongs to.
         iso = day_of(note)
         if iso and row['owner']:

@@ -92,6 +92,10 @@ def create_app() -> Flask:
 
 
 app = create_app() if os.environ.get('NOTEBOOK_NO_APP') != '1' else None
+if app is not None:
+    # Notebooks kept in step with their owners' RSpace (app/rspace.py): rounds in a thread of this worker.
+    from app import rspace
+    rspace.start()
 
 if __name__ == '__main__':
     create_app().run(host='0.0.0.0', port=int(os.environ.get('PORT', 5004)), debug=True)

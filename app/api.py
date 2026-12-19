@@ -8,7 +8,7 @@ from urllib.parse import quote
 
 from flask import Blueprint, Response, jsonify, request, send_file
 
-from app import addons, attachments, chart, content, elab, exporting, importing, meetings, notes, palettes, people, projects, sources, todos, viewer
+from app import addons, attachments, chart, content, elab, exporting, importing, meetings, notes, palettes, people, projects, rspace, sources, todos, viewer
 
 api = Blueprint('api', __name__)
 
@@ -301,15 +301,19 @@ def create_note(person):
     data = _body()
     note_id = notes.create(person, str(data.get('parent_id') or ''), str(data.get('title') or ''),
                            str(data.get('type') or 'page'), data.get('content'))
-    return jsonify({'note': notes.get(person, note_id)}), 201
+    note = notes.get(person, note_id)
+    rspace.nudge(note.get('owner'))
+    return jsonify({'note': note}), 201
 
 
 @api.put('/notes/<note_id>')
 @signed_in
 def save_note(person, note_id):
     data = _body()
-    return jsonify({'note': notes.save(person, note_id, data.get('title'), data.get('content'),
-                                       data.get('base_version'))})
+    note = notes.save(person, note_id, data.get('title'), data.get('content'), data.get('base_version'))
+    # A page kept in step with RSpace goes there soon after it is saved (app/rspace.py).
+    rspace.nudge(note.get('owner'))
+    return jsonify({'note': note})
 
 
 @api.post('/notes/<note_id>/copy')
@@ -322,6 +326,7 @@ def copy_note(person, note_id):
 @signed_in
 def delete_note(person, note_id):
     notes.delete(person, note_id)
+    rspace.nudge(person.username)
     return jsonify({'ok': True})
 
 
@@ -367,6 +372,77 @@ def elab_protocols(person):
 def elab_import(person):
     """The chosen eLab protocols into the lab's library; one imported before is brought up to date in place."""
     return jsonify(elab.run(person, _body().get('ids') or [])), 201
+
+
+@api.get('/rspace')
+@signed_in
+def rspace_status(person):
+    """
+    The person's own RSpace connection as the notebook reads it from Lab Stocks (never the key), and how
+    their pages stand: in step, waiting, in conflict, held, failed. The connection itself is made and
+    changed in Lab Stocks, which the page asks directly.
+    """
+    rspace.remember(person.username, request.args.get('origin') or '', request.args.get('tz') or '')
+    return jsonify(rspace.status(person))
+
+
+@api.post('/rspace/sync')
+@signed_in
+def rspace_sync(person):
+    """Sync now: a round for this person, started beside the request; GET /rspace says how it went."""
+    rspace.remember(person.username, _body().get('origin') or '', _body().get('tz') or '')
+    rspace.sync_now(person.username)
+    return jsonify({'started': True}), 202
+
+
+@api.get('/rspace/folders')
+@signed_in
+def rspace_folders(person):
+    """The folders and notebooks of the person's RSpace Workspace, to choose which come in."""
+    parent = request.args.get('parent')
+    return jsonify(rspace.folders(person, int(parent) if parent and parent.isdigit() else None))
+
+
+@api.post('/rspace/deletions')
+@signed_in
+def rspace_deletions(person):
+    """Many pages deleted here at once: delete their documents in RSpace too, or keep them there."""
+    body = _body()
+    only = [str(n) for n in body['notes']] if isinstance(body.get('notes'), list) else None
+    return jsonify({'pages': rspace.decide_deletions(person, str(body.get('action') or ''), only)})
+
+
+@api.post('/notes/<note_id>/rspace')
+@signed_in
+def rspace_decide(person, note_id):
+    """What its owner chooses for a page in conflict with, or held from, its document in RSpace."""
+    rspace.decide(person, note_id, str(_body().get('action') or ''))
+    return jsonify({'note': notes.get(person, note_id) if _alive(note_id) else None})
+
+
+@api.get('/notes/<note_id>/rspace/compare')
+@signed_in
+def rspace_compare(person, note_id):
+    """A page beside its document in RSpace as each reads now, what differs marked: to choose between them."""
+    return jsonify(rspace.compare(person, note_id))
+
+
+@api.post('/rspace/held/<int:doc_id>')
+@signed_in
+def rspace_held(person, doc_id):
+    """
+    A document held because it may be here already: 'link' it to the page named (note), or 'import'
+    it as a page of its own. Done on the next round, which this starts; GET /rspace says how it went.
+    """
+    body = _body()
+    kept = rspace.decide_held(person, doc_id, str(body.get('action') or ''), str(body.get('note') or '') or None)
+    return jsonify({'kept': kept})
+
+
+def _alive(note_id: str) -> bool:
+    from app.db import connect
+    with connect() as conn:
+        return conn.execute('SELECT 1 FROM notes WHERE id = ? AND deleted_at IS NULL', (note_id,)).fetchone() is not None
 
 
 @api.get('/chart/palettes')
@@ -784,4 +860,7 @@ def addon_entry(person):
     except ValueError:
         raise ValueError('entry must be JSON')
     uploads = [(f.filename or 'file', f.read(attachments.MAX_BYTES + 1)) for f in request.files.getlist('file')]
-    return jsonify(addons.add_entry(person, addon_id, entry, uploads)), 201
+    added = addons.add_entry(person, addon_id, entry, uploads)
+    # A page kept in step with RSpace goes there soon after an add-on adds to it, as after a save.
+    rspace.nudge(notes.get(person, added['page']).get('owner'))
+    return jsonify(added), 201
