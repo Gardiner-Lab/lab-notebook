@@ -42,6 +42,17 @@ def create_app() -> Flask:
     notes.assign_labs()
     app.register_blueprint(api, url_prefix='/api')
 
+    @app.before_request
+    def addons_stay_in_their_lane():
+        """
+        A request from an add-on (app/addons.py) reaches the add-on routes and nothing else. The
+        suite's sign-in service already lets an add-on's token through to those alone: this is the
+        same rule, kept here too.
+        """
+        from app import addons
+        if addons.calling_addon() and not request.path.startswith('/api/addons/'):
+            return {'error': 'An add-on can only add entries to the notebook'}, 403
+
     def links() -> dict:
         return {
             'suite_home': os.environ.get('SUITE_HOME_URL', '/'),
@@ -81,6 +92,10 @@ def create_app() -> Flask:
 
 
 app = create_app() if os.environ.get('NOTEBOOK_NO_APP') != '1' else None
+if app is not None:
+    # Notebooks kept in step with their owners' RSpace (app/rspace.py): rounds in a thread of this worker.
+    from app import rspace
+    rspace.start()
 
 if __name__ == '__main__':
     create_app().run(host='0.0.0.0', port=int(os.environ.get('PORT', 5004)), debug=True)

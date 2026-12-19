@@ -350,6 +350,7 @@ div.step-text:empty::before { content: attr(data-placeholder); color: var(--mute
 
 /* photos and files */
 .text-block img { max-width: 100%; max-height: 32rem; border-radius: .35rem; border: 1px solid var(--border); cursor: zoom-in; display: block; margin: .3rem 0; }
+.text-block video { max-width: 100%; max-height: 32rem; border-radius: .35rem; border: 1px solid var(--border); display: block; margin: .3rem 0; background: #000; }
 .text-block.drop-files { outline: 2px dashed var(--accent); outline-offset: 2px; }
 .file-link { background: var(--tt-hover); color: var(--text); border-radius: .3rem; padding: 0 .35rem; text-decoration: none; }
 .file-link:hover { background: var(--tt-border); }
@@ -827,3 +828,62 @@ span.task-priority { cursor: default; }
 .chart-code-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .4rem 0 .8rem; }
 .chart-code-bar .btn, .chart-tools a.btn { text-decoration: none; }
 .chart-analysis-sub { margin-left: 1.6rem; }
+
+/* RSpace sync (app/rspace.py): how a page stands with its document, and the dialog to connect and choose. */
+.badge-rspace { border-radius: .6rem; padding: 0 .45rem; margin-left: .3rem; font-size: .75rem; text-decoration: none;
+  background: var(--tt-green-soft); color: var(--tt-green-ink); }
+.badge-rspace.rspace-waiting, .badge-rspace.rspace-unlinked { background: #eef0f3; color: #4b5563; }
+.badge-rspace.rspace-conflict, .badge-rspace.rspace-held { background: var(--tt-warn-soft); color: #7a4b00; }
+.badge-rspace.rspace-failed { background: #fde8e8; color: #9b1c1c; }
+.rspace-panel { margin: .5rem 0; }
+.rspace-scope { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem 1.2rem; margin-top: .6rem; }
+@media (max-width: 640px) { .rspace-scope { grid-template-columns: minmax(0, 1fr); } }
+.rspace-scope > p { grid-column: 1 / -1; margin: 0; }
+.rspace-choice { display: flex; align-items: baseline; gap: .4rem; padding: .15rem 0; cursor: pointer; }
+.rspace-choice input { flex: none; accent-color: var(--accent); }
+.rspace-list { margin: .1rem 0 .3rem 1.4rem; max-height: 30vh; overflow-y: auto; }
+.rspace-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem .5rem; padding: .15rem 0; }
+/* The address and the key: the notebook's own boxes (as a meeting's), side by side where there is room. */
+.rspace-key .meeting-row { margin-top: .5rem; }
+.rspace-key .meeting-field { flex: 1 1 16rem; }
+.rspace-key ol { margin: .2rem 0; padding-left: 1.3rem; }
+.rspace-change { margin-top: .7rem; }
+.rspace-change summary { cursor: pointer; color: var(--muted); font-size: .9rem; }
+.rspace-ok { color: var(--tt-green-ink); }
+.rspace-bad { color: #9b1c1c; }
+.rspace-attention { margin: .5rem 0; }
+.rspace-standing > p { margin: .4rem 0; }
+/* What is being done, said where it was asked for; nothing there, no room taken. */
+.rspace-said { margin-top: .4rem; }
+.rspace-said:empty { display: none; }
+.btn-group > .rspace-said { margin-top: 0; }
+.rspace-running { background: var(--tt-green-soft); border: 1px solid var(--tt-green-line); border-radius: .4rem; padding: .5rem .7rem; margin: .5rem 0; }
+/* Documents that may be here already, each with the page it may be and the two things to say of it. */
+.rspace-asked { margin: .6rem 0; }
+.rspace-held { display: grid; gap: .35rem; border-top: 1px solid #ecd5a0; margin-top: .5rem; padding-top: .5rem; overflow-wrap: anywhere; }
+/* The two sides of a conflict: Trellis left, RSpace right, line beside line, what differs marked. */
+.rspace-compare { margin-top: .5rem; }
+.rspace-diff { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2px .6rem; margin-top: .3rem; padding: 0 .5rem .5rem;
+  max-height: 55vh; overflow: auto; background: var(--card); border: 1px solid var(--border); border-radius: .4rem; font-size: .9rem; }
+.rspace-diff-head { position: sticky; top: 0; z-index: 1; background: var(--card); padding: .45rem .3rem .3rem; border-bottom: 1px solid var(--border); }
+.rspace-diff-cell { padding: .15rem .3rem; border-radius: .2rem; overflow-wrap: anywhere; }
+.rspace-diff-same { color: var(--muted); }
+.rspace-diff-changed { background: #fff8e6; }
+.rspace-diff-here, .rspace-diff-there { background: var(--tt-green-soft); }
+.rspace-diff-none { background: repeating-linear-gradient(135deg, transparent 0 6px, var(--hover) 6px 7px); }
+.rspace-diff-fold { grid-column: 1 / -1; text-align: center; padding: .15rem; }
+.rspace-mark { background: #ffd978; color: inherit; border-radius: .15rem; padding: 0 .12rem; }
+@media (max-width: 560px) {
+  .rspace-diff { font-size: .82rem; gap: 2px .3rem; padding: 0 .25rem .3rem; }
+  .rspace-list { margin-left: .6rem; }
+}
+
+/* A row of buttons, a wait, and an alert that is an error: used by the dialogs (eLab's import, RSpace sync). */
+.btn-group { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.btn-group .btn, .btn-group a.btn { text-decoration: none; white-space: nowrap; }
+.spin { display: inline-block; width: .9em; height: .9em; vertical-align: -.12em; border: 2px solid var(--border);
+  border-top-color: var(--accent); border-radius: 50%; animation: nb-spin .8s linear infinite; }
+@keyframes nb-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation-duration: 4s; } }
+.alert-error { background: var(--tt-danger-soft); border-color: #f1c0ba; color: #7a1a12; }
+.meet-bar .btn { white-space: nowrap; }

@@ -42,6 +42,11 @@ MAX_COPIED = 50          # photos and files coming with one pasted box
 _ATT_ID = content_mod._ATTACHMENT_ID
 # Shown in pages. Anything else is downloaded.
 INLINE_TYPES = {'image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/bmp'}
+# Played in the page: the kinds every current browser plays. Other videos download.
+VIDEO_TYPES = {'video/mp4', 'video/webm'}
+mimetypes.add_type('video/mp4', '.mp4')
+mimetypes.add_type('video/mp4', '.m4v')
+mimetypes.add_type('video/webm', '.webm')
 # Opened in the browser's own viewer, in a tab of its own.
 PREVIEW_TYPES = {'application/pdf'}
 # Never sent as what they are: a browser could run them as a page.
@@ -54,6 +59,7 @@ KINDS = [('pdf', ('application/pdf',)),
          ('excel', ('excel', 'spreadsheetml', 'opendocument.spreadsheet', 'text/csv', 'tab-separated')),
          ('model', ('model/gltf', 'usdz', 'x-ply', 'x-gaussian-splat', 'x-ksplat', 'x-spz', 'x-sog')),
          ('archive', ('zip', 'x-7z', 'x-tar', 'gzip', 'x-rar')),
+         ('video', ('video/',)),
          ('sequence', ('genbank', 'x-snapgene', 'fasta')),
          ('text', ('text/',))]
 mimetypes.add_type('application/vnd.openxmlformats-officedocument.wordprocessingml.document', '.docx')
@@ -135,6 +141,8 @@ def _summary(row) -> dict:
             'size': row['size'], 'image': row['mime'] in INLINE_TYPES,
             'preview': row['mime'] in PREVIEW_TYPES, 'kind': kind(row['mime'], row['filename']),
             'model': kind(row['mime'], row['filename']) == 'model',
+            # Played in the page (a <video> in text), as a timelapse preview from Trellis Cam is.
+            'video': row['mime'] in VIDEO_TYPES,
             'view': viewer.converted(kind(row['mime'], row['filename']))
             or kind(row['mime'], row['filename']) in viewer.TEXT_KINDS,
             'created_by': row['created_by'], 'created_at': row['created_at'],
