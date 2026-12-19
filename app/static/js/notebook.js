@@ -885,8 +885,13 @@ const Blocks = {
     else if (link.dataset.track) window.open(trackLink(link.dataset.track), '_blank', 'noopener');
     else if (link.dataset.task) Projects.openSource({ kind: 'task', id: link.dataset.task });
     else if (link.dataset.plasmid) window.open(editorLink(link.dataset.plasmid), '_blank', 'noopener');
-    else if (link.dataset.note) App.open(link.dataset.note);
-    else if (/^https?:/.test(link.getAttribute('href') || '')) window.open(link.href, '_blank', 'noopener');
+    else if (link.dataset.note) {
+      // Leave the text the link was in, so its formatting bar does not stay over the next page, and start
+      // that page at its top rather than as far down as this one was scrolled.
+      document.activeElement?.blur?.();
+      window.getSelection()?.removeAllRanges();
+      App.open(link.dataset.note).then(() => window.scrollTo(0, 0));
+    } else if (/^https?:/.test(link.getAttribute('href') || '')) window.open(link.href, '_blank', 'noopener');
   },
 
   render(block, ctx) {
@@ -2010,6 +2015,7 @@ const Blocks = {
     for (const video of copy.querySelectorAll('video[data-attachment]')) {
       for (const attr of ['src', 'controls', 'preload', 'playsinline', 'class']) video.removeAttribute(attr);
     }
+    for (const fallback of copy.querySelectorAll('.video-fallback')) fallback.remove();
     for (const tab of copy.querySelectorAll('span.tab')) tab.removeAttribute('style');
     return copy.innerHTML;
   },
@@ -2075,6 +2081,13 @@ const Blocks = {
       video.controls = true;
       video.preload = 'metadata';
       video.playsInline = true;
+      // A browser without the video's codec (some Chromium builds lack H.264) shows an empty player: offer the
+      // file instead. Not part of the text: storable() leaves it out.
+      video.addEventListener('error', () => {
+        if (video.nextElementSibling?.classList.contains('video-fallback')) return;
+        video.after(el('span', { class: 'video-fallback hint', contenteditable: 'false' }, 'This browser cannot play this video: ',
+          el('a', { href: attachmentUrl(video.dataset.attachment, true) }, 'download it'), '.'));
+      }, { once: true });
     }
     for (const a of area.querySelectorAll('a[data-attachment]')) {
       a.href = viewUrl(a.dataset.attachment);

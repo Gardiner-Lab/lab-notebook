@@ -33,7 +33,7 @@ settings and the code, so the figure can be made again.
 import json
 import os
 import re
-from datetime import date
+from datetime import date, datetime
 from html import escape
 from typing import Dict, List, Optional
 
@@ -155,8 +155,11 @@ def _how_made_page(title: str, made_with: dict, data_line: str, code: List[dict]
         html.append('<h3>Settings</h3>')
         html.append(f'<pre><code>{escape(settings)}</code></pre>')
     budget = MAX_CODE_CHARS
+    if code:
+        html.append('<h3>Code</h3>')
     for f in code:
-        html.append(f'<h3>{escape(f["name"])}</h3>')
+        # The file's name as it is: headings are shown in capitals, which would change it.
+        html.append(f'<p><b><code>{escape(f["name"])}</code></b></p>')
         if f.get('caption'):
             html.append(f'<p>{escape(f["caption"])}</p>')
         text = f['data'].decode('utf-8', errors='replace')
@@ -191,7 +194,8 @@ def add_entry(person: Person, addon_id: str, entry, uploads: List[tuple]) -> dic
     made_with = entry.get('made_with')
     how_id = None
     if code or logs or (isinstance(made_with, dict) and made_with):
-        how_id = notes.create(person, page_id, f'How this was made: {title}', 'page',
+        # With the time it came, so two entries of the same title on one day can be told apart.
+        how_id = notes.create(person, page_id, f'How this was made: {title}, {datetime.now().strftime("%H:%M")}', 'page',
                               _how_made_page(title, made_with, data_line, code, logs, addon))
 
     html = []

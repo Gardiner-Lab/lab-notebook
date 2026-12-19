@@ -85,10 +85,10 @@ def test_an_entry_lands_on_the_day_with_its_figures_data_and_code(addon, as_user
     assert 'Leaf area, plants 1-12 from Trellis Cam (add-on)' in json.dumps(history)
 
     how = ana.get(f"/api/notes/{result['how_made']}").get_json()['note']
-    assert how['title'] == 'How this was made: Leaf area, plants 1-12'
+    assert how['title'].startswith('How this was made: Leaf area, plants 1-12, ')
     text = how['content'][0]['html']
     for expected in ('Trellis Cam</b> (add-on)', 'python -m trellis_render --fps 24', '"fps": 24',
-                     'library(ggplot2)', 'on <b>Lab-Mac</b>', f'data-attachment="{ids["log.txt"]}"'):
+                     'library(ggplot2)', '<code>chart.R</code>', 'on <b>Lab-Mac</b>', f'data-attachment="{ids["log.txt"]}"'):
         assert expected in text, expected
     assert [p['parent_id'] for p in how['placements']] == [result['page']]
 
