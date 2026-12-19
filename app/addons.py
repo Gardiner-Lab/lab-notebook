@@ -67,6 +67,9 @@ def hello(person: Person, addon_id: str) -> dict:
             'addon': {'id': addon_id, 'name': addon_name(addon_id)}}
 
 
+HOW_MADE = 'How this was made: '
+
+
 def targets(person: Person, query: str = '') -> dict:
     """
     Where an entry can go: today, or one of the pages this person may change, most recently
@@ -77,7 +80,8 @@ def targets(person: Person, query: str = '') -> dict:
     found = notes.search(person, '', list(TARGET_TYPES), limit=200, editable=True)
     pages = [{'id': n['id'], 'title': n['title'], 'type': n['type'], 'where': n['where'],
               'updated_at': n['updated_at']}
-             for n in found if all(w in n['title'].lower() for w in words)][:25]
+             for n in found if all(w in n['title'].lower() for w in words)
+             and not n['title'].startswith(HOW_MADE)][:25]       # an entry's own "How this was made" page is no place for another
     return {'today': {'date': date.today().isoformat()}, 'pages': pages}
 
 
@@ -195,7 +199,7 @@ def add_entry(person: Person, addon_id: str, entry, uploads: List[tuple]) -> dic
     how_id = None
     if code or logs or (isinstance(made_with, dict) and made_with):
         # With the time it came, so two entries of the same title on one day can be told apart.
-        how_id = notes.create(person, page_id, f'How this was made: {title}, {datetime.now().strftime("%H:%M")}', 'page',
+        how_id = notes.create(person, page_id, f'{HOW_MADE}{title}, {datetime.now().strftime("%H:%M")}', 'page',
                               _how_made_page(title, made_with, data_line, code, logs, addon))
 
     html = []

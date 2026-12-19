@@ -132,6 +132,15 @@ def test_the_targets_are_titles_only(addon, as_user):
     assert addon('ana').get('/api/addons/targets?q=secret').get_json()['pages'] == []
 
 
+def test_an_entrys_how_made_page_is_not_offered_as_a_target(addon, as_user):
+    ana = as_user('ana')
+    root = ana.get('/api/me').get_json()['notebook']
+    page = ana.post('/api/notes', json={'parent_id': root, 'title': 'Growth experiment'}).get_json()['note']['id']
+    assert send(addon('ana'), dict(ENTRY, target={'note': page}), [('analysis.R', b'x <- 1')]).status_code == 201
+    titles = [p['title'] for p in addon('ana').get('/api/addons/targets?q=growth').get_json()['pages']]
+    assert titles == ['Growth experiment']
+
+
 def test_hello_says_who_it_is_connected_as(addon):
     body = addon('ana').get('/api/addons/hello').get_json()
     assert body['username'] == 'ana' and body['addon'] == {'id': 'trellis-cam', 'name': 'Trellis Cam'}
