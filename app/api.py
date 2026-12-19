@@ -8,7 +8,7 @@ from urllib.parse import quote
 
 from flask import Blueprint, Response, jsonify, request, send_file
 
-from app import attachments, chart, content, elab, exporting, importing, meetings, notes, palettes, people, projects, sources, todos, viewer
+from app import addons, attachments, chart, content, elab, exporting, importing, meetings, notes, palettes, people, projects, sources, todos, viewer
 
 api = Blueprint('api', __name__)
 
@@ -454,6 +454,9 @@ def get_attachment(person, att_id):
                                                     else "default-src 'none'; sandbox")
     response.headers['Cache-Control'] = 'private, max-age=86400'
     response.headers['ETag'] = found['sha256']
+    if found['mime'] in attachments.VIDEO_TYPES:
+        # A video is played from parts of it (Range), which Safari insists on.
+        response.make_conditional(request, accept_ranges=True, complete_length=len(found['data']))
     return response
 
 
@@ -745,3 +748,40 @@ def export_file(person, job_id):
     response.headers['X-Content-Type-Options'] = 'nosniff'
     response.headers['Cache-Control'] = 'private, no-store'
     return response
+
+
+# --- add-ons --------------------------------------------------------------------------
+# Programs on people's own computers that add to their notebook (app/addons.py). Only
+# these routes are open to an add-on, and they are open to nothing else.
+
+def _addon():
+    addon_id = addons.calling_addon()
+    if not addons.valid_id(addon_id):
+        raise notes.Forbidden('This is for add-ons connected on the suite\'s dashboard')
+    return addon_id
+
+
+@api.get('/addons/hello')
+@signed_in
+def addon_hello(person):
+    return jsonify(addons.hello(person, _addon()))
+
+
+@api.get('/addons/targets')
+@signed_in
+def addon_targets(person):
+    _addon()
+    return jsonify(addons.targets(person, request.args.get('q', '')))
+
+
+@api.post('/addons/entries')
+@signed_in
+def addon_entry(person):
+    """An entry from an add-on: form field `entry` (JSON) and its `file` parts (app/addons.py)."""
+    addon_id = _addon()
+    try:
+        entry = json.loads(request.form.get('entry') or '')
+    except ValueError:
+        raise ValueError('entry must be JSON')
+    uploads = [(f.filename or 'file', f.read(attachments.MAX_BYTES + 1)) for f in request.files.getlist('file')]
+    return jsonify(addons.add_entry(person, addon_id, entry, uploads)), 201

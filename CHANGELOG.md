@@ -4,6 +4,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
+### Added
+- **Add-ons add to the notebook**: a program on someone's own computer, connected to their account on the
+  suite's dashboard (Add-ons), can put an entry at the end of a day or one of their pages
+  (`POST /api/addons/entries`, app/addons.py). The first is the Trellis Cam desktop app. An entry is a section
+  headed *From Trellis Cam (add-on)* with its figures, its video preview, where the full data is kept (the
+  path and the computer it is on: the data stays there), its data files, and a *How this was made* page
+  under it with the program, the command, the settings and the code, so the figure can be made again. The
+  day's history says what came from which add-on. An add-on reaches only `/api/addons/…`: it can list the
+  titles of pages it may add to (`/api/addons/targets`) and add, never read a page. Video previews are held
+  to 25 MB (`ADDON_MAX_VIDEO_MB`).
+- **Videos play in the page**: an MP4 or WebM attached to a page plays where it sits in the text, and is
+  served in parts (Range requests), as Safari needs. In a PDF or Word export it is listed with the page's files.
 
 ## [0.53.0] - 2026-12-15
 ### Fixed

@@ -31,12 +31,14 @@ import nh3
 from app import palettes
 
 TEXT_TAGS = {'p', 'br', 'b', 'strong', 'i', 'em', 'u', 's', 'sub', 'sup', 'h1', 'h2', 'h3',
-             'ul', 'ol', 'li', 'a', 'code', 'pre', 'blockquote', 'span', 'mark', 'hr', 'img'}
+             'ul', 'ol', 'li', 'a', 'code', 'pre', 'blockquote', 'span', 'mark', 'hr', 'img', 'video'}
 # A picture or file is named by its attachment, never by an address: the page
 # works out where to fetch it from, so text cannot point images elsewhere.
 TEXT_ATTRIBUTES = {'a': {'href', 'data-plasmid', 'data-note', 'data-seed', 'data-stock', 'data-track', 'data-task',
                          'data-attachment', 'class', 'title'},
                    'img': {'data-attachment', 'alt', 'title'},
+                   # A video attached to the note (a timelapse preview, say), played in the page.
+                   'video': {'data-attachment', 'title'},
                    'span': {'class'}, 'mark': {'class'}}
 # The marks a step and a table cell may carry. The same letter formatting as text,
 # without the block tags and pictures: a step is one line and a cell one value, so
@@ -97,6 +99,16 @@ IMPORTED_LABELS = {
     # Kept up by the page itself: how to get rid of the chemicals linked on it, from Lab Stocks.
     'disposal': 'How and where to get rid of the chemicals on this page, from Lab Stocks',
 }
+
+
+
+
+def section_origin(source: dict) -> str:
+    """Where a section put into a page by another tool or an add-on came from, as its heading says it."""
+    kind = (source or {}).get('kind')
+    if kind == 'addon':
+        return f"From {source.get('name') or source.get('id') or 'an add-on'} (add-on)"
+    return IMPORTED_LABELS.get(kind, '')
 
 
 # Wells closer in height than this (a fraction of the photo's) are one row of a gel.

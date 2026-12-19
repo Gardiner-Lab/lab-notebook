@@ -321,6 +321,9 @@ class _Writer:
                 run.font.highlight_color = getattr(self.WD_COLOR_INDEX, MARKERS.get(style['mark'], 'YELLOW'))
             return
         tag, attrs = node.tag, node.attrs
+        if tag == 'video':
+            # A video cannot play in a document: listed with the page's files, as any other attachment is.
+            tag, attrs = 'a', {'data-attachment': attrs.get('data-attachment') or ''}
         if tag == 'br':
             p.add_run().add_break()
             return
@@ -527,7 +530,7 @@ class _Writer:
         p.add_run(block.get('title') or '').bold = True
         origin = (f'Protocol{f" · version {src["version"]}" if src.get("version") else ""}'
                   if src.get('kind') == 'protocol' else 'From the MoClo Library Tool' if src.get('kind') == 'moclo-reaction'
-                  else content.IMPORTED_LABELS.get(src.get('kind'), ''))
+                  else content.section_origin(src))
         if origin:
             p.add_run('   ')
             if src.get('kind') == 'protocol' and src.get('id'):

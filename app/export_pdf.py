@@ -207,6 +207,9 @@ class _Builder:
         tree = richtext.parse(block.get('html') or '')
         after: List[str] = []
         for node in list(tree.walk()):
+            if node.tag == 'video':
+                # A video cannot play on paper: listed with the page's files, as any other attachment is.
+                node.tag, node.attrs = 'a', {'data-attachment': node.attrs.get('data-attachment') or ''}
             if node.tag == 'img':
                 att = node.attrs.get('data-attachment')
                 if att:
@@ -324,7 +327,7 @@ class _Builder:
         src = block.get('source') or {}
         origin = (f'Protocol{f" · version {src["version"]}" if src.get("version") else ""}'
                   if src.get('kind') == 'protocol' else 'From the MoClo Library Tool' if src.get('kind') == 'moclo-reaction'
-                  else content.IMPORTED_LABELS.get(src.get('kind'), ''))
+                  else content.section_origin(src))
         if src.get('kind') == 'protocol' and src.get('id'):
             origin = f'<a href="{esc(self.ctx.note_link(src["id"]))}">{esc(origin)}</a>'
         else:

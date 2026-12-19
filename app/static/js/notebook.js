@@ -227,11 +227,12 @@ const escapeHtml = (s) => String(s).replace(/[&<>"]/g, (ch) => `&#${ch.charCodeA
 const sizeLabel = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} kB`);
 /** One of Trellis Tools' small icons (static/trellis/glyphs/), in place of an emoji. */
 const glyph = (name) => el('img', { class: 'tt-glyph', src: url(`/static/trellis/glyphs/${name}.svg`), alt: '' });
-const FILE_ICONS = { pdf: 'pdf', word: 'doc', powerpoint: 'slides', excel: 'sheet', archive: 'archive', sequence: 'line', text: 'text', image: 'image', model: 'cube', file: 'attach' };
-/** An attachment as it sits in text: a photo shown, any other file a link (its icon is the stylesheet's, a[data-attachment]). */
+const FILE_ICONS = { pdf: 'pdf', word: 'doc', powerpoint: 'slides', excel: 'sheet', archive: 'archive', sequence: 'line', text: 'text', image: 'image', model: 'cube', video: 'play', file: 'attach' };
+/** An attachment as it sits in text: a photo shown, a video played, any other file a link (its icon is the stylesheet's, a[data-attachment]). */
 const attachmentHtml = (a) => (a.image
   ? `<p><img data-attachment="${a.id}" alt="${escapeHtml(a.filename)}"></p>`
-  : `<p><a data-attachment="${a.id}">${escapeHtml(a.filename)}</a></p>`);
+  : a.video ? `<p><video data-attachment="${a.id}" title="${escapeHtml(a.filename)}"></video></p>`
+    : `<p><a data-attachment="${a.id}">${escapeHtml(a.filename)}</a></p>`);
 const store = {
   get(key, fallback) { try { return JSON.parse(localStorage.getItem(`nb:${key}`)) ?? fallback; } catch (e) { return fallback; } },
   set(key, value) { try { localStorage.setItem(`nb:${key}`, JSON.stringify(value)); } catch (e) { /* private window */ } },
@@ -2006,6 +2007,9 @@ const Blocks = {
     for (const img of copy.querySelectorAll('img[data-attachment]')) {
       for (const attr of ['src', 'loading', 'class', 'title']) img.removeAttribute(attr);
     }
+    for (const video of copy.querySelectorAll('video[data-attachment]')) {
+      for (const attr of ['src', 'controls', 'preload', 'playsinline', 'class']) video.removeAttribute(attr);
+    }
     for (const tab of copy.querySelectorAll('span.tab')) tab.removeAttribute('style');
     return copy.innerHTML;
   },
@@ -2065,6 +2069,12 @@ const Blocks = {
       img.src = attachmentUrl(img.dataset.attachment);
       img.loading = 'lazy';
       img.title = 'Open the full picture';
+    }
+    for (const video of area.querySelectorAll('video[data-attachment]')) {
+      video.src = attachmentUrl(video.dataset.attachment);
+      video.controls = true;
+      video.preload = 'metadata';
+      video.playsInline = true;
     }
     for (const a of area.querySelectorAll('a[data-attachment]')) {
       a.href = viewUrl(a.dataset.attachment);
@@ -2283,6 +2293,7 @@ const Blocks = {
       : src.kind === 'agenda' ? el('span', {}, 'Agenda point · the minutes of it go here')
       : src.kind === 'meeting-notes' ? el('span', {}, 'Anything else from the meeting · each person writes in their own box')
       : src.kind === 'moclo-reaction' ? el('span', {}, 'From the MoClo Library Tool')
+      : src.kind === 'addon' ? el('span', {}, `From ${src.name || src.id || 'an add-on'} (add-on)`)
         : IMPORTED[src.kind] ? el('span', {}, IMPORTED[src.kind][1]) : null;
     const inner = el('div', { class: 'section-blocks' });
     if (ctx.meeting && ['agenda', 'task', 'workpackage', 'meeting-notes'].includes(src.kind)) this.minutes(block, inner, ctx);
@@ -2291,7 +2302,7 @@ const Blocks = {
       el('div', { class: 'section-head' },
         el('span', { class: 'section-icon' }, glyph(src.kind === 'moclo-reaction' ? 'cassette' : src.kind === 'task' ? 'steps'
           : src.kind === 'agenda' || src.kind === 'meeting-notes' ? 'pencil'
-          : src.kind === 'workpackage' ? 'cube' : IMPORTED[src.kind]?.[0] || 'protocol')),
+          : src.kind === 'workpackage' ? 'cube' : src.kind === 'addon' ? 'link' : IMPORTED[src.kind]?.[0] || 'protocol')),
         ctx.editable
           ? el('input', { type: 'text', class: 'section-title', value: block.title || '',
             oninput: (e) => { block.title = e.target.value; ctx.changed(); } })

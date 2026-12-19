@@ -668,21 +668,31 @@ def import_to_day(person: Person, section: dict, pictures: Optional[List[tuple]]
     if pictures:
         added = attachments.add(person, day_id, pictures)
         _name_pictures(section.get('blocks') or [], {picture_key(i): a['id'] for i, a in enumerate(added)})
+    append_section(person, day_id, section, f"{_text_of(section.get('title'))} from {IMPORTED_KINDS[kind]}")
+    return day_id
+
+
+def append_section(person: Person, note_id: str, section: dict, remark: str) -> None:
+    """
+    A section put at the end of a page this person may change, in one step (so
+    nobody's edit in between is lost), and kept in its history as an import
+    with `remark` saying what came from where. An empty page (a day just
+    started holds an empty paragraph) has it in place of its emptiness.
+    """
     with connect() as conn:
-        row = _row(conn, day_id)
+        row = _row(conn, note_id)
+        if not can_edit(person, row) or row['type'] in ('notebook', 'library', 'year', 'month', 'folder'):
+            raise Forbidden('You cannot add to this page')
         previous = json.loads(row['content'] or '[]')
-        # A day just started holds an empty paragraph: the import takes its place.
         untouched = all(b.get('type') == 'text' for b in previous) and not content_mod.plain_text(previous)
         kept = [] if untouched else previous
         blocks = content_mod.clean_blocks(kept + [section], previous, person.username)
         body = json.dumps(blocks)
-        number = _keep_revision(conn, day_id, row['title'], body, person.username, 'imported',
-                               f"{_text_of(section.get('title'))} from {IMPORTED_KINDS[kind]}")
+        number = _keep_revision(conn, note_id, row['title'], body, person.username, 'imported', remark)
         conn.execute('UPDATE notes SET content = ?, search_text = ?, revision = ?, version = version + 1, '
                      'updated_by = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
-                     (body, content_mod.plain_text(blocks), number, person.username, day_id))
-        _index_links(conn, day_id, blocks)
-    return day_id
+                     (body, content_mod.plain_text(blocks), number, person.username, note_id))
+        _index_links(conn, note_id, blocks)
 
 
 def _text_of(value) -> str:

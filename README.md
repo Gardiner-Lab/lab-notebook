@@ -107,6 +107,23 @@ Each protocol goes into your lab's library under **eLabJournal › its eLab cate
 
 Any member of a lab can import into its library.
 
+## Add-ons
+
+Programs on people's own computers can add to their notebook once they are connected on the suite's
+dashboard (Add-ons). The suite's sign-in service checks the add-on's token and lets it through to
+`/notebook/api/addons/…` alone; this app refuses an add-on anywhere else too (`app/main.py`).
+
+| Route | What it does |
+| --- | --- |
+| `GET /api/addons/hello` | Who the add-on is connected as |
+| `GET /api/addons/targets?q=` | Today, and the titles of pages it may add to (titles only) |
+| `POST /api/addons/entries` | Form field `entry` (JSON) and its `file` parts: a section at the end of the page |
+
+An entry carries its title, where it goes, a summary, where the full data is kept (`data`: `path`,
+`computer`, `dataset`), what made it (`made_with`: `program`, `version`, `command`, `parameters`,
+`made_at`) and its files, each with a role: `figure`, `video` (a preview, at most 25 MB), `data`, `code`,
+`log` or `other`. `app/addons.py` describes it in full.
+
 ## Running it
 
 The notebook runs inside [Trellis Tools](https://github.com/Gardiner-Lab/gardiner-lab-suite),
