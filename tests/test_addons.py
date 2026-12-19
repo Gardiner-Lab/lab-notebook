@@ -238,8 +238,8 @@ def test_citations_are_listed_with_their_links_notes_and_data(addon, as_user):
     assert '<blockquote><p>Uses <b>the same</b> lights as ours.</p>' in html
     assert result['how_made'] is None
     names = {f['name']: f['id'] for f in result['files']}
-    assert list(names) == ['references.json']
-    data = json.loads(ana.get(f"/api/attachments/{names['references.json']}").data)
+    assert list(names) == ['references-smith-2024.json']
+    data = json.loads(ana.get(f"/api/attachments/{names['references-smith-2024.json']}").data)
     assert [r['title'] for r in data] == ['Leaf growth at night', 'Plants in the dark']
     assert [r['id'] for r in data] == ['ABCD1234', 'ref2']
 
@@ -261,3 +261,27 @@ def test_a_citation_link_must_be_a_web_link(addon, as_user):
     result = send(addon('ana'), entry).get_json()
     html = as_user('ana').get(f"/api/notes/{result['page']}").get_json()['note']['content'][-1]['blocks'][0]['html']
     assert 'javascript' not in html and result['files'] == []
+
+
+def test_a_note_keeps_no_broken_pictures_or_dead_links_and_a_built_reference_has_one_full_stop(addon, as_user):
+    entry = dict(CITED, citations=[{
+        'csl': {'title': 'Night growth', 'container-title': 'J. Exp. Bot.', 'author': [{'family': 'Lee'}]},
+        'note': '<p>See <img data-attachment-key="ABC"> and <a href="javascript:alert(1)">this</a>.</p>'}])
+    result = send(addon('ana'), entry).get_json()
+    html = as_user('ana').get(f"/api/notes/{result['page']}").get_json()['note']['content'][-1]['blocks'][0]['html']
+    assert '<i>J. Exp. Bot.</i>.' in html and 'Bot.</i>..' not in html
+    assert '<img' not in html and '[picture in Zotero]' in html
+    assert 'and this.' in html and 'javascript' not in html
+    assert [f['name'] for f in result['files']] == ['references-lee.json']
+
+
+def test_made_on_is_in_local_time_and_today_is_offered_once(addon, as_user):
+    from app import dates
+    from datetime import date, datetime, timezone
+    result = send(addon('ana'), ENTRY, [('chart.R', b'x <- 1')]).get_json()
+    how = as_user('ana').get(f"/api/notes/{result['how_made']}").get_json()['note']['content'][0]['html']
+    local = datetime(2026, 12, 19, 14, 2, tzinfo=timezone.utc).astimezone().strftime('%d-%m-%Y %H:%M')
+    assert f'<b>Made on:</b> {local}' in how
+    send(addon('ana'), dict(ENTRY, target={}))           # today's page now exists
+    titles = [p['title'] for p in addon('ana').get('/api/addons/targets').get_json()['pages']]
+    assert dates.day_title(date.today()) not in titles

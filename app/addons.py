@@ -48,7 +48,7 @@ from datetime import date, datetime
 from html import escape
 from typing import Dict, List, Optional
 
-from app import attachments, notes, people
+from app import attachments, dates, notes, people
 from app import content as content_mod
 from app.people import Person
 
@@ -92,10 +92,11 @@ def targets(person: Person, query: str = '') -> dict:
     """
     words = [w.lower() for w in (query or '').split()][:8]
     found = notes.search(person, '', list(TARGET_TYPES), limit=200, editable=True)
+    today = dates.day_title(date.today())          # offered first already, as today's page
     pages = [{'id': n['id'], 'title': n['title'], 'type': n['type'], 'where': n['where'],
               'updated_at': n['updated_at']}
              for n in found if all(w in n['title'].lower() for w in words)
-             and not n['title'].startswith(HOW_MADE)][:25]       # an entry's own "How this was made" page is no place for another
+             and not n['title'].startswith(HOW_MADE) and not (n['type'] == 'day' and n['title'] == today)][:25]       # an entry's own "How this was made" page is no place for another
     return {'today': {'date': date.today().isoformat()}, 'pages': pages}
 
 
@@ -152,6 +153,18 @@ def _data_line(data: dict) -> str:
     return '<p>' + ''.join(parts) + '</p>'
 
 
+def _local_time(value) -> str:
+    """An ISO time as the lab reads it (19-12-2026 19:57, its own time zone); as sent when it is not one."""
+    text = _text(value, 40)
+    try:
+        when = datetime.fromisoformat(text.replace('Z', '+00:00'))
+    except ValueError:
+        return text
+    if when.tzinfo is not None:
+        when = when.astimezone()
+    return when.strftime('%d-%m-%Y %H:%M')
+
+
 def _how_made_page(title: str, made_with: dict, data_line: str, code: List[dict], logs: List[dict],
                    addon: str) -> List[dict]:
     """The "How this was made" page: the program, the command, the settings and the code."""
@@ -162,7 +175,7 @@ def _how_made_page(title: str, made_with: dict, data_line: str, code: List[dict]
         version = _text(made_with.get('version'), 40)
         html.append(f'<p><b>Made with:</b> {escape(program)}{" " + escape(version) if version else ""}</p>')
     if made_with.get('made_at'):
-        html.append(f'<p><b>Made on:</b> {escape(_text(made_with["made_at"], 40))}</p>')
+        html.append(f'<p><b>Made on:</b> {escape(_local_time(made_with["made_at"]))}</p>')
     if data_line:
         html.append(data_line)
     if made_with.get('command'):
@@ -219,7 +232,8 @@ def _fallback_reference(csl: dict) -> str:
         pieces.append(escape(title))
     if container:
         pieces.append(f'<i>{escape(container)}</i>')
-    return '. '.join(pieces) + ('.' if pieces else '')
+    # A journal's abbreviation ends in its own full stop: no second one.
+    return '. '.join(p.rstrip('.') for p in pieces) + ('.' if pieces else '')
 
 
 def _citations(raw) -> List[dict]:
@@ -243,6 +257,9 @@ def _citations(raw) -> List[dict]:
         doi = _text(csl.get('DOI'), 200)
         url = _url(c.get('url')) or (f'https://doi.org/{doi}' if re.match(r'^10\.\S+$', doi) else '') or _url(csl.get('URL'))
         note = content_mod.clean_html(str(c.get('note') or '')[:MAX_NOTE_CHARS]).strip()
+        # A picture in a Zotero note stays in Zotero: an empty one would show as a broken image here.
+        note = re.sub(r'<img(?![^>]*\bdata-attachment=)[^>]*>', '<i>[picture in Zotero]</i>', note)
+        note = re.sub(r'<a(?![^>]*\bhref=)[^>]*>(.*?)</a>', r'\1', note, flags=re.S)       # a link that went nowhere
         out.append({'html': html, 'csl': csl, 'url': url, 'note': note})
     return out
 
@@ -274,7 +291,13 @@ def add_entry(person: Person, addon_id: str, entry, uploads: List[tuple]) -> dic
             raise ValueError(f'At most {MAX_FILES - 1} files in an entry with citations')
         # Their data, for a reference manager: CSL-JSON imports into Zotero, Mendeley, EndNote...
         csl = [dict(c['csl'], id=c['csl'].get('id') or f'ref{i + 1}') for i, c in enumerate(citations) if c['csl']]
-        files.append({'name': 'references.json', 'data': json.dumps(csl, indent=2, ensure_ascii=False).encode('utf-8'),
+        # Named for what it holds, so several on one page can be told apart.
+        first = csl[0]
+        who = (first.get('author') or [{}])[0] if isinstance(first.get('author'), list) else {}
+        year = ((first.get('issued') or {}).get('date-parts') or [[None]])[0][0] if isinstance(first.get('issued'), dict) else None
+        stem = re.sub(r'[^a-z0-9]+', '-', ' '.join(str(x) for x in [who.get('family') or who.get('literal') or '', year or ''] if x).lower()).strip('-')
+        name = f'references-{stem}.json' if stem else 'references.json'
+        files.append({'name': name, 'data': json.dumps(csl, indent=2, ensure_ascii=False).encode('utf-8'),
                       'role': 'data', 'caption': ''})
     page_id = _target(person, entry.get('target'))
     addon = addon_name(addon_id)

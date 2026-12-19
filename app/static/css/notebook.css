@@ -196,7 +196,10 @@ div.step-text:empty::before { content: attr(data-placeholder); color: var(--mute
 
 .section-box { border-left: 4px solid var(--tt-brown); padding-left: .8rem; }
 .block-section { background: #f7f2f9; }
-.section-head { display: flex; align-items: center; gap: .5rem; margin-bottom: .5rem; }
+.section-head { display: flex; align-items: center; flex-wrap: wrap; gap: .25rem .5rem; margin-bottom: .5rem; }
+/* Room for the box's buttons, top right, beside the title and where the section came from. */
+.block-section .section-head { padding-right: 8.5rem; }
+@media (max-width: 600px) { .block-section .section-head { padding-right: 0; padding-top: 1.6rem; } }
 .section-title { font: inherit; font-size: 1.05rem; font-weight: 700; border: 0; background: none; flex: 1; min-width: 8rem; }
 .section-blocks { display: flex; flex-direction: column; gap: .5rem; }
 .section-blocks .block { background: var(--card); }
